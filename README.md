@@ -1,5 +1,9 @@
 # Gimbal Display —— 核选项（Nuclear Option）炮塔指向范围显示
 
+[![Release](https://img.shields.io/github/v/release/Astervolans/NO-GimbalDisplay?style=flat-square)](https://github.com/Astervolans/NO-GimbalDisplay/releases)
+[![License](https://img.shields.io/github/license/Astervolans/NO-GimbalDisplay?style=flat-square)](LICENSE)
+[![Downloads](https://img.shields.io/github/downloads/Astervolans/NO-GimbalDisplay/total?style=flat-square)](https://github.com/Astervolans/NO-GimbalDisplay/releases)
+
 一个 **纯客户端** 的 BepInEx 5 插件：在游戏内实时显示你当前控制的炮塔的**指向范围（机械射界 / gimbal envelope）**；
 当你同时控制多个炮塔（同一武器挂架上的多联装、或整车的全部炮塔）时，显示它们指向范围的**并集**。
 
