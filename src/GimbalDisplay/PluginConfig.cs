@@ -140,8 +140,8 @@ namespace GimbalDisplay
             ScanInterval = Bind(file, "Advanced", "ScanInterval", 0.1f,
                 new ConfigDescription("Seconds between turret scans.", new AcceptableValueRange<float>(0.02f, 1f)));
             OverlayTest = Bind(file, "Advanced", "OverlayTest", false,
-                "Diagnostic: draws a test pattern in three blend modes and saves overlay-test-*.png " +
-                "screenshots to BepInEx/plugins/GimbalDisplay, then stops.");
+                "Diagnostic: renders the overlay material into a RenderTexture, logs the resulting " +
+                "brightness and saves overlay-test.png to BepInEx/plugins/GimbalDisplay, then stops.");
 
             MigrateLegacyDefaults(file);
         }
@@ -334,3 +334,4 @@ namespace GimbalDisplay
         }
     }
 }
+

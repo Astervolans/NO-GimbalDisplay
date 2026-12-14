@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.1 (build 6)
+
+- **绘制方式改为 `Graphics.DrawMesh`（只提交给主相机）**：线条走渲染管线、透明队列与近平面放置，
+  因此位于**原生 HUD 之下**（原生 HUD 是后合成的 Overlay 画布），也不会被座舱结构/机体遮挡；
+  MFD 与武器摄像头相机不收该网格。
+- **折角修复**：线段之间在转角/端点补一个径向渐变的圆盘关节，尖锐转角和线条端头不再缺口；
+  平滑曲线只在两端补点，避免几何量爆炸。
+- **软边抗锯齿保留**：5 列顶点色渐变让两缘淡出，`Overlay.SoftEdges` 可关。
+- **移除 `Overlay.Blend`**：三种方式实测（Overlay 画布材质、DrawMesh 相机、`Graphics.Blit` 到
+  RenderTexture）在 `_SrcBlend/_DstBlend` 已写入的情况下渲染结果完全相同，
+  游戏自带 shader 不响应运行时混合状态；固定 alpha 混合 + `Overlay.Opacity`。
+- `Advanced.OverlayTest` 改为把叠加材质渲染进 RenderTexture、打印亮度并保存
+  `overlay-test.png`，用于检查混合/材质是否生效。
+
 ## 0.0.1 (build 5)
 
 - **渲染回滚**：HUD 叠加层回到 `ScreenSpaceOverlay` 画布 + 自绘 `MaskableGraphic`（v1.1–1.4 的方案），

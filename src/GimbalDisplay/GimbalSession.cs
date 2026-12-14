@@ -287,7 +287,8 @@ namespace GimbalDisplay
 
             _hud.SetGeometry(_geometry);
             _hud.SetStyle(config.ColorLine, config.HudLinePixels.Value,
-                config.ShowTurretOutlines.Value, config.Opacity.Value, config.SoftEdges.Value);
+                config.ShowTurretOutlines.Value, config.Opacity.Value,
+                config.SoftEdges.Value);
 
             _panel.SetModel(_coverage, _mask, _snapshots, _weaponName,
                 _envelopeMin, _envelopeMax, _envelopeFullAzimuth, config.Revision, config);
@@ -303,6 +304,7 @@ namespace GimbalDisplay
         {
             _hud.Dispose();
             _panel.Dispose();
-        }
-    }
+        }    }
 }
+
+

@@ -2,14 +2,14 @@ using System;
 using System.Collections;
 using System.IO;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace GimbalDisplay
 {
     /// <summary>
-    /// Diagnostic (Advanced.OverlayTest): draws a circular test pattern on the same overlay canvas /
-    /// material the mod uses, saves one screenshot to BepInEx/plugins/GimbalDisplay/overlay-test.png
-    /// and stops. Useful for judging the soft edges without entering a mission.
+    /// Diagnostic (Advanced.OverlayTest): draws a full-screen quad with the overlay material into a
+    /// RenderTexture for Alpha, Screen and Additive mode and logs the resulting brightness. This
+    /// bypasses the game camera and the menu UI, so it directly answers whether the blend modes
+    /// actually differ.
     /// </summary>
     internal sealed class OverlayTestHarness : MonoBehaviour
     {
@@ -31,52 +31,45 @@ namespace GimbalDisplay
 
         private IEnumerator Run()
         {
-            var canvas = gameObject.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 32100;
+            for (int i = 0; i < 60 && OverlayMaterial.ShaderName == "<none>"; i++)
+            {
+                yield return null;
+            }
 
-            var canvasRect = gameObject.GetComponent<RectTransform>();
-            canvasRect.anchorMin = Vector2.zero;
-            canvasRect.anchorMax = Vector2.one;
-            canvasRect.offsetMin = Vector2.zero;
-            canvasRect.offsetMax = Vector2.zero;
-
-            var linesObject = new GameObject("Lines");
-            linesObject.transform.SetParent(transform, false);
-            var linesRect = linesObject.AddComponent<RectTransform>();
-            linesRect.anchorMin = Vector2.zero;
-            linesRect.anchorMax = Vector2.one;
-            linesRect.offsetMin = Vector2.zero;
-            linesRect.offsetMax = Vector2.zero;
-            linesRect.pivot = Vector2.zero;
-
-            var graphic = linesObject.AddComponent<ScreenLinesGraphic>();
-            graphic.raycastTarget = false;
-            graphic.color = Color.white;
-            graphic.SoftEdges = true;
-
-            Material material = OverlayMaterial.Create();
-            if (material == null)
+            if (OverlayMaterial.ShaderName == "<none>")
             {
                 Plugin.Log.LogWarning("Overlay test aborted: no usable shader.");
                 Finish();
                 yield break;
             }
 
-            graphic.material = material;
+            const int size = 32;
+            var target = new RenderTexture(size, size, 0, RenderTextureFormat.ARGB32);
+            target.Create();
 
-            // Wait for the loading screen to go away so the screenshot shows a stable background.
-            while (Time.realtimeSinceStartup < 15f)
+            var background = new Color(0.2f, 0.2f, 0.2f, 1f);
+            Material material = OverlayMaterial.Create();
+            if (material != null)
             {
-                yield return new WaitForSecondsRealtime(0.5f);
+                Graphics.SetRenderTarget(target);
+                GL.Clear(true, true, background);
+                Graphics.Blit(Texture2D.whiteTexture, target, material);
+                Graphics.SetRenderTarget(null);
+
+                float mean = ReadMean(target, size);
+                Save(target, size, Path.Combine(_directory, "overlay-test.png"));
+                Plugin.Log.LogInfo("Overlay test: alpha"
+                                   + " mean brightness " + mean.ToString("0.000")
+                                   + " (SrcBlend=" + ReadFloat(material, "_SrcBlend")
+                                   + ", DstBlend=" + ReadFloat(material, "_DstBlend") + ")");
+
+                UnityEngine.Object.Destroy(material);
             }
 
-            BuildPattern(graphic);
-            graphic.SetVerticesDirty();
-            yield return new WaitForSecondsRealtime(1f);
+            yield return null;
 
-            string path = Path.Combine(_directory, "overlay-test.png");
-            Capture(path);
+            target.Release();
+            UnityEngine.Object.Destroy(target);
             Finish();
         }
 
@@ -86,21 +79,41 @@ namespace GimbalDisplay
             Destroy(gameObject);
         }
 
-        /// <summary>
-        /// CaptureScreenshot only writes on some setups; capture the backbuffer directly and encode
-        /// it ourselves so the diagnostic always produces a file.
-        /// </summary>
-        private static void Capture(string path)
+        private static float ReadFloat(Material material, string property)
+        {
+            return material != null && material.HasProperty(property) ? material.GetFloat(property) : float.NaN;
+        }
+
+        private static Texture2D ReadTexture(RenderTexture target, int size)
+        {
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture.active = target;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            texture.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+            texture.Apply(false);
+            RenderTexture.active = previous;
+            return texture;
+        }
+
+        private static float ReadMean(RenderTexture target, int size)
+        {
+            Texture2D texture = ReadTexture(target, size);
+            Color32[] pixels = texture.GetPixels32();
+            double total = 0;
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                total += (pixels[i].r + pixels[i].g + pixels[i].b) / (3.0 * 255.0);
+            }
+
+            UnityEngine.Object.Destroy(texture);
+            return (float)(total / pixels.Length);
+        }
+
+        private static void Save(RenderTexture target, int size, string path)
         {
             try
             {
-                Texture2D texture = ScreenCapture.CaptureScreenshotAsTexture();
-                if (texture == null)
-                {
-                    Plugin.Log.LogWarning("Overlay test: capture returned no texture.");
-                    return;
-                }
-
+                Texture2D texture = ReadTexture(target, size);
                 byte[] png = ImageConversion.EncodeToPNG(texture);
                 UnityEngine.Object.Destroy(texture);
 
@@ -111,46 +124,11 @@ namespace GimbalDisplay
                 }
 
                 File.WriteAllBytes(path, png);
-                Plugin.Log.LogInfo("Overlay test screenshot: " + path + " (" + png.Length + " bytes)");
             }
             catch (Exception exception)
             {
-                Plugin.Log.LogWarning("Overlay test capture failed: " + exception);
+                Plugin.Log.LogWarning("Overlay test save failed: " + exception);
             }
-        }
-
-        private static void BuildPattern(ScreenLinesGraphic graphic)
-        {
-            graphic.Clear();
-
-            float width = Screen.width;
-            float height = Screen.height;
-            var center = new Vector2(width * 0.5f, height * 0.5f);
-            float radius = Mathf.Min(width, height) * 0.22f;
-            var color = new Color32(92, 255, 122, 235);
-
-            int steps = 180;
-            Vector2 previous = center + new Vector2(radius, 0f);
-            for (int i = 1; i <= steps; i++)
-            {
-                float angle = i * Mathf.PI * 2f / steps;
-                var point = center + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
-                graphic.AddSegment(previous, point, color, 3f);
-                previous = point;
-            }
-
-            float inner = radius - 12f;
-            previous = center + new Vector2(inner, 0f);
-            for (int i = 1; i <= steps; i++)
-            {
-                float angle = i * Mathf.PI * 2f / steps;
-                var point = center + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * inner;
-                graphic.AddSegment(previous, point, color, 1.2f);
-                previous = point;
-            }
-
-            graphic.AddSegment(new Vector2(center.x - radius * 1.6f, center.y),
-                new Vector2(center.x + radius * 1.6f, center.y), color, 2.4f);
         }
     }
 }
