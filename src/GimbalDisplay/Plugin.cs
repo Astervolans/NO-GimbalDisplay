@@ -11,12 +11,18 @@ namespace GimbalDisplay
     /// player is currently controlling - the selected weapon station's turrets, or every
     /// turret on the vehicle - and shows their union as a dome and a HUD plot.
     /// </summary>
-    [BepInPlugin(Guid, PluginName, PluginVersion)]
+    [BepInPlugin(Guid, PluginName, PluginVersionId)]
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.gimbaldisplay.nuclearoption";
         public const string PluginName = "Gimbal Display";
-        public const string PluginVersion = "1.4.0";
+        public const string ReleaseVersion = "0.0.1";
+        /// <summary>Internal build number, shown as the "(4)" suffix.</summary>
+        public const string BuildNumber = "4";
+        /// <summary>Human readable version: release number + internal build number.</summary>
+        public const string PluginVersion = ReleaseVersion + "(" + BuildNumber + ")";
+        /// <summary>BepInEx requires a parseable System.Version, so the build number is the 4th part.</summary>
+        public const string PluginVersionId = ReleaseVersion + "." + BuildNumber;
 
         internal static Plugin Instance { get; private set; }
         internal static ManualLogSource Log { get; private set; }

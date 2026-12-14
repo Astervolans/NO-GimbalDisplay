@@ -342,6 +342,11 @@ namespace GimbalDisplay.Core.Tests
             projector.ProjectSegment(new Vec3(0.9999f, 0f, 0.01f), new Vec3(0.9999f, 0f, 0.01f), out Vec2 edge, out _);
             Check("projector: far off-axis points stay finite and clamped",
                 float.IsFinite(edge.X) && edge.X >= -12f * 1920f && edge.X <= 13f * 1920f);
+
+            // Matches the plugin's startup self-test segment (starts at the zero vector).
+            Check("projector: zero-start segment projects",
+                projector.ProjectSegment(Vec3.Zero, new Vec3(0.1f, 0.1f, 1f), out Vec2 z0, out Vec2 z1)
+                && float.IsFinite(z0.X) && float.IsFinite(z1.Y));
         }
 
         private static void TestFiringCones()

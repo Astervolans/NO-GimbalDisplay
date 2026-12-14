@@ -25,6 +25,8 @@ namespace GimbalDisplay
 
         public readonly ConfigEntry<bool> DrawOverlay;
         public readonly ConfigEntry<float> HudLinePixels;
+        public readonly ConfigEntry<string> Blend;
+        public readonly ConfigEntry<float> Opacity;
         public readonly ConfigEntry<bool> ShowTurretOutlines;
         public readonly ConfigEntry<bool> ShowGrid;
         public readonly ConfigEntry<float> GridAzStep;
@@ -93,6 +95,15 @@ namespace GimbalDisplay
             HudLinePixels = Bind(file, "Overlay", "HudLinePixels", 2.4f,
                 new ConfigDescription("Line thickness in pixels for the HUD (infinity) projection.",
                     new AcceptableValueRange<float>(0.5f, 8f)));
+            Blend = Bind(file, "Overlay", "Blend", "Alpha",
+                new ConfigDescription(
+                    "Compositing mode of the HUD lines. Alpha: normal transparency. Screen: brightens the " +
+                    "scene like a HUD glow. Additive: adds light. Screen/Additive need a URP unlit shader " +
+                    "(logged at startup).",
+                    new AcceptableValueList<string>("Alpha", "Screen", "Additive")));
+            Opacity = Bind(file, "Overlay", "Opacity", 1f,
+                new ConfigDescription("Additional opacity multiplier for the HUD lines (0 = invisible, 1 = colour alpha as configured).",
+                    new AcceptableValueRange<float>(0f, 1f)));
             ShowTurretOutlines = Bind(file, "Overlay", "ShowTurretOutlines", true,
                 "Draw each turret's own envelope outline in a dimmer colour.");
             ShowGrid = Bind(file, "Overlay", "ShowGrid", true,
@@ -280,5 +291,3 @@ namespace GimbalDisplay
         }
     }
 }
-
-

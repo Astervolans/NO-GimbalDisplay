@@ -2,36 +2,54 @@ using System;
 using System.Collections.Generic;
 using GimbalDisplay.Core;
 using UnityEngine;
-using UnityEngine.UI;
+using UnityEngine.Rendering;
 
 namespace GimbalDisplay
 {
     /// <summary>
-    /// Draws the coverage envelope as a HUD overlay "at infinity": every hull-space direction is
-    /// projected with the camera's orientation only (no position), so the envelope behaves like a
-    /// pitch ladder instead of a bubble around the vehicle.
+    /// Draws the coverage envelope as a HUD overlay "at infinity".
     ///
-    /// Rendering goes through a screen-space overlay canvas and a tiny custom Graphic, which keeps
-    /// it out of MFD / weapon-camera renders and does not depend on the render pipeline.
+    /// Everything is rendered through <see cref="Graphics.DrawMesh(Mesh, Matrix4x4, Material, int, Camera, int, MaterialPropertyBlock, bool, bool, bool)"/>
+    /// for the player's camera only:
+    /// - the game's URP MSAA / post-processing applies (an overlay Canvas would bypass both),
+    /// - the lines never appear in MFD or weapon-camera renders,
+    /// - the material can use Screen / Additive blend modes and an opacity setting.
+    ///
+    /// Geometry is projected with the camera's rotation only (no position), so the envelope does
+    /// not move with the airframe.
     /// </summary>
     internal sealed class HudProjectionRenderer : IDisposable
     {
-        private GameObject _root;
-        private Canvas _canvas;
-        private ScreenLinesGraphic _graphic;
-        private CoverageGeometry _geometry;
+        private sealed class Layer
+        {
+            public Mesh Mesh;
+            public Material Material;
+            public readonly List<Vector3> Vertices = new List<Vector3>(8192);
+            public readonly List<int> Triangles = new List<int>(16384);
+        }
+
         private readonly HudProjector _projector = new HudProjector();
+        private CoverageGeometry _geometry;
+
+        private Layer _outer;
+        private Layer _inner;
+        private Layer _turret;
 
         private Color _unionColor = new Color(0.36f, 1f, 0.48f, 0.95f);
         private Color _turretColor = new Color(0.28f, 0.72f, 0.38f, 0.55f);
         private float _linePixels = 2.4f;
         private bool _showTurretOutlines = true;
+        private int _blend = OverlayMaterial.BlendAlpha;
+        private float _opacity = 1f;
 
         private bool _dirty = true;
+        private bool _resourcesReady;
+        private bool _warned;
         private Quaternion _lastHullRotation;
         private Quaternion _lastCameraRotation;
         private float _lastTanHalf = -1f;
         private float _lastAspect = -1f;
+        private float _lastDistance = -1f;
         private int _lastWidth = -1;
         private int _lastHeight = -1;
 
@@ -39,7 +57,7 @@ namespace GimbalDisplay
 
         public bool Available
         {
-            get { return _graphic != null; }
+            get { return _resourcesReady || OverlayMaterial.ShaderName != "<none>"; }
         }
 
         public void SetGeometry(CoverageGeometry geometry)
@@ -48,78 +66,47 @@ namespace GimbalDisplay
             _dirty = true;
         }
 
-        /// <summary>Creates the canvas once during startup so runtime problems show up in the log early.</summary>
-        public void Prewarm()
-        {
-            Ensure();
-            if (_root == null) return;
-
-            int vertices = _graphic != null ? _graphic.SelfTest() : 0;
-            Plugin.Log.LogInfo("HUD projection ready (self-test vertices: " + vertices + ")");
-
-            _root.SetActive(false);
-            Visible = false;
-            _dirty = true;
-        }
-
-        /// <summary>
-        /// Draw above the game's own HUD: copy its canvas sorting layer if one can be found.
-        /// </summary>
-        private void AdoptGameSortingLayer()
-        {
-            if (_canvas == null) return;
-
-            try
-            {
-                CombatHUD hud = SceneSingleton<CombatHUD>.i;
-                Canvas source = hud != null ? hud.GetComponentInParent<Canvas>() : null;
-                if (source == null || source == _canvas) return;
-
-                if (_canvas.sortingLayerID != source.sortingLayerID)
-                {
-                    _canvas.sortingLayerID = source.sortingLayerID;
-                }
-
-                _canvas.sortingOrder = source.sortingOrder + 10;
-            }
-            catch (Exception)
-            {
-                // keep the default sorting layer
-            }
-        }
-
-        public void SetStyle(Color union, Color turret, float linePixels, bool showTurretOutlines)
+        public void SetStyle(Color union, Color turret, float linePixels, bool showTurretOutlines,
+            int blend, float opacity)
         {
             _unionColor = union;
             _turretColor = turret;
             _linePixels = Mathf.Clamp(linePixels, 0.5f, 8f);
             _showTurretOutlines = showTurretOutlines;
+            _blend = blend;
+            _opacity = Mathf.Clamp01(opacity);
             _dirty = true;
+            ApplyColors();
+        }
+
+        /// <summary>Creates the meshes/materials and self-tests the mesh path during startup.</summary>
+        public void Prewarm()
+        {
+            EnsureResources();
+            if (!_resourcesReady) return;
+
+            int vertices = SelfTest();
+            Plugin.Log.LogInfo("HUD overlay ready (shader: " + OverlayMaterial.ShaderName
+                               + ", blend factors: " + (OverlayMaterial.SupportsBlend ? "configurable" : "alpha only")
+                               + ", self-test vertices: " + vertices + ")");
         }
 
         public void SetVisible(bool visible)
         {
-            Ensure();
-            if (_root == null) return;
-
-            if (visible) AdoptGameSortingLayer();
-
-            if (_root.activeSelf != visible) _root.SetActive(visible);
             Visible = visible;
-            _dirty = true;
+            if (!visible) return;
 
-            if (!visible && _graphic != null)
-            {
-                _graphic.Clear();
-                _graphic.SetVerticesDirty();
-            }
+            EnsureResources();
+            _dirty = true;
         }
 
-        /// <summary>Projects the envelope with the current camera. Cheap enough to run every frame.</summary>
+        /// <summary>Projects and submits the overlay. Must run every frame while visible.</summary>
         public void Refresh(Transform hull, Camera camera)
         {
-            if (!Visible || _graphic == null || _root == null || _geometry == null) return;
-            if (hull == null || camera == null) return;
+            if (!Visible || _geometry == null || hull == null || camera == null) return;
+
+            EnsureResources();
+            if (!_resourcesReady) return;
 
             int width = Screen.width;
             int height = Screen.height;
@@ -129,53 +116,70 @@ namespace GimbalDisplay
             float aspect = camera.aspect;
             if (tanHalf < 1e-4f || aspect < 1e-4f) return;
 
+            // Just inside the near plane: in front of every world object, so the overlay is not
+            // occluded, while still clipped correctly by the camera.
+            float distance = Mathf.Max(0.02f, camera.nearClipPlane) + 0.1f;
+
             Quaternion hullRotation = hull.rotation;
             Quaternion cameraRotation = camera.transform.rotation;
 
-            if (!_dirty
-                && width == _lastWidth && height == _lastHeight
-                && Mathf.Approximately(tanHalf, _lastTanHalf) && Mathf.Approximately(aspect, _lastAspect)
-                && hullRotation == _lastHullRotation && cameraRotation == _lastCameraRotation)
+            bool rebuild = _dirty
+                           || width != _lastWidth || height != _lastHeight
+                           || !Mathf.Approximately(tanHalf, _lastTanHalf)
+                           || !Mathf.Approximately(aspect, _lastAspect)
+                           || !Mathf.Approximately(distance, _lastDistance)
+                           || hullRotation != _lastHullRotation
+                           || cameraRotation != _lastCameraRotation;
+
+            if (rebuild)
             {
-                return;
+                _lastWidth = width;
+                _lastHeight = height;
+                _lastTanHalf = tanHalf;
+                _lastAspect = aspect;
+                _lastDistance = distance;
+                _lastHullRotation = hullRotation;
+                _lastCameraRotation = cameraRotation;
+                _dirty = false;
+
+                _projector.Width = width;
+                _projector.Height = height;
+                _projector.TanHalfFov = tanHalf;
+                _projector.Aspect = aspect;
+                _projector.SetCameraBasis(
+                    ToCore(cameraRotation * Vector3.right),
+                    ToCore(cameraRotation * Vector3.up),
+                    ToCore(cameraRotation * Vector3.forward));
+
+                Build(_geometry.Union, _outer, _linePixels, distance, tanHalf, aspect, width, height);
+                Build(_geometry.UnionInner, _inner, Mathf.Max(0.8f, _linePixels * 0.4f),
+                    distance, tanHalf, aspect, width, height);
+                Build(_geometry.TurretOutlines, _turret, Mathf.Max(0.6f, _linePixels * 0.45f),
+                    distance, tanHalf, aspect, width, height);
             }
 
-            _lastWidth = width;
-            _lastHeight = height;
-            _lastTanHalf = tanHalf;
-            _lastAspect = aspect;
-            _lastHullRotation = hullRotation;
-            _lastCameraRotation = cameraRotation;
-            _dirty = false;
-
-            _projector.Width = width;
-            _projector.Height = height;
-            _projector.TanHalfFov = tanHalf;
-            _projector.Aspect = aspect;
-            _projector.SetCameraBasis(
-                ToCore(cameraRotation * Vector3.right),
-                ToCore(cameraRotation * Vector3.up),
-                ToCore(cameraRotation * Vector3.forward));
-
-            _graphic.Clear();
-
-            // Thick silhouette plus a thin, slightly inset sibling: the HUD "double edge" style.
-            AppendLines(_geometry.Union, _unionColor, hullRotation, _linePixels);
-            Color innerColor = _unionColor;
-            innerColor.a *= 0.85f;
-            AppendLines(_geometry.UnionInner, innerColor, hullRotation, Mathf.Max(0.8f, _linePixels * 0.4f));
-
-            if (_showTurretOutlines)
-            {
-                AppendLines(_geometry.TurretOutlines, _turretColor, hullRotation, Mathf.Max(0.6f, _linePixels * 0.45f));
-            }
-
-            _graphic.SetVerticesDirty();
+            Matrix4x4 matrix = Matrix4x4.TRS(camera.transform.position, cameraRotation, Vector3.one);
+            Submit(_outer, matrix, camera);
+            Submit(_inner, matrix, camera);
+            if (_showTurretOutlines) Submit(_turret, matrix, camera);
         }
 
-        private void AppendLines(List<Polyline> polylines, Color color, Quaternion hullRotation, float width)
+        private void Submit(Layer layer, Matrix4x4 matrix, Camera camera)
         {
-            Color32 vertexColor = color;
+            if (layer == null || layer.Mesh == null || layer.Material == null) return;
+            if (layer.Mesh.vertexCount == 0) return;
+
+            Graphics.DrawMesh(layer.Mesh, matrix, layer.Material, 0, camera, 0, null, false, false, false);
+        }
+
+        private void Build(List<Polyline> polylines, Layer layer, float widthPixels,
+            float distance, float tanHalf, float aspect, int screenWidth, int screenHeight)
+        {
+            layer.Vertices.Clear();
+            layer.Triangles.Clear();
+
+            float unitsPerPixel = (2f * distance * tanHalf) / screenHeight;
+            float halfWidth = Mathf.Max(0.35f, widthPixels) * 0.5f * unitsPerPixel;
 
             for (int i = 0; i < polylines.Count; i++)
             {
@@ -187,154 +191,185 @@ namespace GimbalDisplay
                 for (int p = 1; p < count; p++)
                 {
                     Vec3 current = polyline.Points[p];
-
-                    Vec3 a = ToCore(hullRotation * ToVector(previous));
-                    Vec3 b = ToCore(hullRotation * ToVector(current));
+                    Vec3 a = ToCore(_lastHullRotation * ToVector(previous));
+                    Vec3 b = ToCore(_lastHullRotation * ToVector(current));
                     previous = current;
 
                     if (!_projector.ProjectSegment(a, b, out Vec2 start, out Vec2 end)) continue;
 
-                    _graphic.AddLine(new Vector2(start.X, start.Y), new Vector2(end.X, end.Y), vertexColor, width);
+                    Vector3 p0 = ToPlane(start, distance, tanHalf, aspect, screenWidth, screenHeight);
+                    Vector3 p1 = ToPlane(end, distance, tanHalf, aspect, screenWidth, screenHeight);
+
+                    float dx = p1.x - p0.x;
+                    float dy = p1.y - p0.y;
+                    float length = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (length < 1e-6f) continue;
+
+                    var normal = new Vector3(-dy / length * halfWidth, dx / length * halfWidth, 0f);
+
+                    int index = layer.Vertices.Count;
+                    layer.Vertices.Add(p0 - normal);
+                    layer.Vertices.Add(p1 - normal);
+                    layer.Vertices.Add(p1 + normal);
+                    layer.Vertices.Add(p0 + normal);
+                    layer.Triangles.Add(index);
+                    layer.Triangles.Add(index + 1);
+                    layer.Triangles.Add(index + 2);
+                    layer.Triangles.Add(index);
+                    layer.Triangles.Add(index + 2);
+                    layer.Triangles.Add(index + 3);
                 }
+            }
+
+            Mesh mesh = layer.Mesh;
+            if (mesh == null) return;
+
+            mesh.Clear();
+            if (layer.Vertices.Count > 0)
+            {
+                mesh.indexFormat = IndexFormat.UInt32;
+                mesh.SetVertices(layer.Vertices);
+                mesh.SetTriangles(layer.Triangles, 0);
+            }
+
+            mesh.bounds = new Bounds(new Vector3(0f, 0f, distance), new Vector3(1e5f, 1e5f, 1f));
+        }
+
+        private static Vector3 ToPlane(Vec2 screen, float distance, float tanHalf, float aspect,
+            int screenWidth, int screenHeight)
+        {
+            float nx = screen.X / screenWidth * 2f - 1f;
+            float ny = screen.Y / screenHeight * 2f - 1f;
+            return new Vector3(
+                nx * distance * tanHalf * aspect,
+                ny * distance * tanHalf,
+                distance);
+        }
+
+        private void EnsureResources()
+        {
+            if (_resourcesReady) return;
+
+            if (OverlayMaterial.SharedShader == null)
+            {
+                PrewarmFailed();
+                return;
+            }
+
+            _outer = CreateLayer("Outer", BlendColor(_unionColor, _blend));
+            _inner = CreateLayer("Inner", BlendColor(_unionColor, _blend) * 0.85f);
+            _turret = CreateLayer("Turret", BlendColor(_turretColor, _blend));
+            if (_outer == null || _inner == null || _turret == null)
+            {
+                PrewarmFailed();
+                return;
+            }
+
+            _resourcesReady = true;
+            ApplyColors();
+        }
+
+        private void PrewarmFailed()
+        {
+            if (_warned) return;
+            _warned = true;
+            Plugin.Log.LogInfo("HUD overlay shader not available yet; it will be created when a mission starts.");
+        }
+
+        private Layer CreateLayer(string name, Color color)
+        {
+            Material material = OverlayMaterial.Create(color, _blend);
+            if (material == null) return null;
+
+            var mesh = new Mesh
+            {
+                name = "GimbalDisplay.Overlay." + name,
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            mesh.indexFormat = IndexFormat.UInt32;
+            mesh.MarkDynamic();
+
+            return new Layer { Mesh = mesh, Material = material };
+        }
+
+        private void ApplyColors()
+        {
+            if (!_resourcesReady) return;
+            OverlayMaterial.Recolor(_outer.Material, BlendColor(_unionColor, _blend));
+            OverlayMaterial.Recolor(_inner.Material, BlendColor(_unionColor, _blend) * 0.85f);
+            OverlayMaterial.Recolor(_turret.Material, BlendColor(_turretColor, _blend));
+        }
+
+        /// <summary>
+        /// Opacity for alpha blending lives in the alpha channel; Screen/Additive ignore alpha,
+        /// so those modes dim the colour itself.
+        /// </summary>
+        private Color BlendColor(Color color, int blend)
+        {
+            float opacity = Mathf.Clamp01(_opacity);
+            var result = new Color(color.r, color.g, color.b, Mathf.Clamp01(color.a * opacity));
+            if (blend != OverlayMaterial.BlendAlpha)
+            {
+                result.r *= opacity;
+                result.g *= opacity;
+                result.b *= opacity;
+            }
+
+            return result;
+        }
+
+        private int SelfTest()
+        {
+            var polylines = new List<Polyline> { new Polyline(2) };
+            polylines[0].Add(new Vec3(-0.6f, 0.2f, 1f));
+            polylines[0].Add(new Vec3(0.4f, -0.1f, 1f));
+
+            _projector.Width = 1920f;
+            _projector.Height = 1080f;
+            _projector.TanHalfFov = 0.6f;
+            _projector.Aspect = 16f / 9f;
+            _projector.SetCameraBasis(Vec3.Right, Vec3.Up, Vec3.Forward);
+
+            var scratch = new Layer { Mesh = new Mesh() };
+            Quaternion savedHull = _lastHullRotation;
+            _lastHullRotation = Quaternion.identity;
+            try
+            {
+                Build(polylines, scratch, 2f, 0.5f, 0.6f, 16f / 9f, 1920, 1080);
+                return scratch.Mesh.vertexCount;
+            }
+            finally
+            {
+                _lastHullRotation = savedHull;
+                UnityEngine.Object.Destroy(scratch.Mesh);
             }
         }
 
-        private static Vector3 ToVector(Vec3 point)
+        private static Vec3 ToCore(Vector3 value)
         {
-            return new Vector3(point.X, point.Y, point.Z);
+            return new Vec3(value.x, value.y, value.z);
         }
 
-        private static Vec3 ToCore(Vector3 point)
+        private static Vector3 ToVector(Vec3 value)
         {
-            return new Vec3(point.x, point.y, point.z);
-        }
-
-        private void Ensure()
-        {
-            if (_root != null) return;
-
-            _root = new GameObject("GimbalDisplay.HudProjection");
-            _root.hideFlags = HideFlags.HideAndDontSave;
-
-            _canvas = _root.AddComponent<Canvas>();
-            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            _canvas.sortingOrder = 32000;
-
-            var canvasRect = _root.GetComponent<RectTransform>();
-            canvasRect.anchorMin = Vector2.zero;
-            canvasRect.anchorMax = Vector2.one;
-            canvasRect.offsetMin = Vector2.zero;
-            canvasRect.offsetMax = Vector2.zero;
-
-            var linesObject = new GameObject("Lines");
-            linesObject.hideFlags = HideFlags.HideAndDontSave;
-            linesObject.transform.SetParent(_root.transform, false);
-
-            var linesRect = linesObject.AddComponent<RectTransform>();
-            linesRect.anchorMin = Vector2.zero;
-            linesRect.anchorMax = Vector2.one;
-            linesRect.offsetMin = Vector2.zero;
-            linesRect.offsetMax = Vector2.zero;
-            // Pivot at the bottom-left so vertex coordinates are plain screen pixels with the
-            // origin at the bottom-left (matches HudProjector).
-            linesRect.pivot = Vector2.zero;
-
-            _graphic = linesObject.AddComponent<ScreenLinesGraphic>();
-            _graphic.raycastTarget = false;
-            _graphic.color = Color.white;
+            return new Vector3(value.X, value.Y, value.Z);
         }
 
         public void Dispose()
         {
-            if (_root != null)
-            {
-                UnityEngine.Object.Destroy(_root);
-            }
-
-            _root = null;
-            _canvas = null;
-            _graphic = null;
+            DestroyLayer(ref _outer);
+            DestroyLayer(ref _inner);
+            DestroyLayer(ref _turret);
+            _resourcesReady = false;
             _geometry = null;
-            Visible = false;
-        }
-    }
-
-    /// <summary>Draws a batch of screen-space line segments as quads (one canvas mesh).</summary>
-    internal sealed class ScreenLinesGraphic : MaskableGraphic
-    {
-        internal struct Segment
-        {
-            public Vector2 A;
-            public Vector2 B;
-            public Color32 Color;
-            public float Width;
         }
 
-        private readonly List<Segment> _segments = new List<Segment>(4096);
-
-        internal void Clear()
+        private static void DestroyLayer(ref Layer layer)
         {
-            _segments.Clear();
-        }
-
-        internal void AddLine(Vector2 a, Vector2 b, Color32 color, float width)
-        {
-            _segments.Add(new Segment { A = a, B = b, Color = color, Width = width });
-        }
-
-        /// <summary>
-        /// Runs the mesh population with sample segments so a broken VertexHelper path shows up
-        /// in the log at startup instead of silently drawing nothing in flight.
-        /// </summary>
-        internal int SelfTest()
-        {
-            var backup = new List<Segment>(_segments);
-            _segments.Clear();
-            _segments.Add(new Segment
-            {
-                A = new Vector2(10f, 10f), B = new Vector2(120f, 60f), Color = Color.white, Width = 2f,
-            });
-            _segments.Add(new Segment
-            {
-                A = new Vector2(40f, 40f), B = new Vector2(40f, 40f), Color = Color.white, Width = 2f,
-            });
-
-            var helper = new VertexHelper();
-            try
-            {
-                OnPopulateMesh(helper);
-                return helper.currentVertCount;
-            }
-            finally
-            {
-                helper.Dispose();
-                _segments.Clear();
-                _segments.AddRange(backup);
-            }
-        }
-
-        protected override void OnPopulateMesh(VertexHelper vertexHelper)
-        {
-            vertexHelper.Clear();
-
-            for (int i = 0; i < _segments.Count; i++)
-            {
-                Segment segment = _segments[i];
-                Vector2 delta = segment.B - segment.A;
-                float length = delta.magnitude;
-                if (length < 1e-3f) continue;
-
-                float halfWidth = Mathf.Max(0.4f, segment.Width) * 0.5f;
-                var normal = new Vector2(-delta.y, delta.x) * (halfWidth / length);
-
-                int index = vertexHelper.currentVertCount;
-                vertexHelper.AddVert(segment.A - normal, segment.Color, Vector2.zero);
-                vertexHelper.AddVert(segment.B - normal, segment.Color, Vector2.zero);
-                vertexHelper.AddVert(segment.B + normal, segment.Color, Vector2.zero);
-                vertexHelper.AddVert(segment.A + normal, segment.Color, Vector2.zero);
-                vertexHelper.AddTriangle(index, index + 1, index + 2);
-                vertexHelper.AddTriangle(index, index + 2, index + 3);
-            }
+            if (layer == null) return;
+            if (layer.Mesh != null) UnityEngine.Object.Destroy(layer.Mesh);
+            if (layer.Material != null) UnityEngine.Object.Destroy(layer.Material);
+            layer = null;
         }
     }
 }

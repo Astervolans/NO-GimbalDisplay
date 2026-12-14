@@ -18,9 +18,11 @@ dist/
 *.zip
 
 # Local reverse-engineering scratch (never commit decompiled game code)
-_tmp/
+_tmp*/
 _decomp/
+*.decompiled.cs
 
 # Python scratch
 __pycache__/
 *.pyc
+

@@ -21,7 +21,11 @@ namespace GimbalDisplay
                 builder.AppendLine("weapon: " + (string.IsNullOrEmpty(weaponName) ? "<all turrets>" : weaponName)
                                    + "  mode: " + config.Mode.Value
                                    + "  source: " + config.Source.Value
-                                   + "  overlay: " + config.DrawOverlay.Value);
+                                   + "  overlay: " + config.DrawOverlay.Value
+                                   + "  blend: " + config.Blend.Value
+                                   + "  opacity: " + config.Opacity.Value.ToString("0.##")
+                                   + "  shader: " + OverlayMaterial.ShaderName
+                                   + (OverlayMaterial.SupportsBlend ? string.Empty : " (alpha only)"));
                 builder.AppendLine("hud visibility: " + HudState());
 
                 if (unit != null)

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.1 (build 4)
+
+- **版本号规则**：改为 `发布号(内部构建号)`，显示为 `0.0.1(4)`；`BepInPlugin` 使用合法的
+  `0.0.1.4`（BepInEx 要求 `System.Version`），程序集版本同步为 `0.0.1.4`。
+- **抗锯齿**：HUD 叠加层不再使用 ScreenSpaceOverlay 画布（它永远在 MSAA/后处理之后绘制），
+  改为 `Graphics.DrawMesh` 只提交给玩家相机、绘制在管线内，因此游戏设置的 MSAA（2x/4x/8x）
+  与后处理会作用在线条上。也仍只出现在主画面，不进 MFD / 武器摄像头。
+- **混合模式**：新增 `Overlay.Blend`（`Alpha` / `Screen` / `Additive`），使用 URP Unlit/Particles
+  材质的 `_SrcBlend/_DstBlend` 运行时切换；启动日志会打印实际使用的 shader。
+- **透明度**：新增 `Overlay.Opacity`（0…1），Alpha 模式乘 alpha，Screen/Additive 模式压暗颜色。
+- 移除 UGUI/Canvas 依赖；启动自检改为构建一段测试网格（日志 `self-test vertices: 4`）。
+
 ## 1.4.0
 
 - **修复可见性**：改用游戏真正用来开关 HUD 的 `FlightHud` Canvas（`FlightHud.EnableCanvas`），并叠加

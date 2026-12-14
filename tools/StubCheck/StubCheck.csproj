@@ -20,7 +20,6 @@
   <ItemGroup>
     <PackageReference Include="BepInEx.BaseLib" Version="5.4.20" />
     <PackageReference Include="HarmonyX" Version="2.7.0" />
-    <PackageReference Include="Unity3D.UnityEngine.UI" Version="2018.3.5.1" />
     <PackageReference Include="UnityEngine.Modules" Version="2021.3.33" />
   </ItemGroup>
 
@@ -31,3 +30,4 @@
   </ItemGroup>
 
 </Project>
+
