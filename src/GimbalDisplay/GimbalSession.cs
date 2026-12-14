@@ -31,9 +31,6 @@ namespace GimbalDisplay
         private int _settingsRevision = int.MinValue;
         private bool _dumped;
 
-        private float _envelopeMin;
-        private float _envelopeMax;
-        private bool _envelopeFullAzimuth;
 
         public HudPanel Panel
         {
@@ -275,7 +272,6 @@ namespace GimbalDisplay
 
             _coverage = new UnionCoverage(specs);
             _mask = _coverage.BuildMask(MaskAzCells, MaskElCells);
-            _mask.TryGetEnvelopeExtremes(out _envelopeMin, out _envelopeMax, out _envelopeFullAzimuth);
 
             _geometry = new CoverageGeometry();
             _geometry.Union.AddRange(_coverage.BuildUnionOutline(1f, 1f));
@@ -289,8 +285,7 @@ namespace GimbalDisplay
             _hud.SetStyle(config.ColorLine, config.HudLinePixels.Value,
                 config.ShowTurretOutlines.Value, config.Opacity.Value, config.SoftEdges.Value);
 
-            _panel.SetModel(_coverage, _mask, _snapshots, _weaponName,
-                _envelopeMin, _envelopeMax, _envelopeFullAzimuth, config.Revision, config);
+            _panel.SetModel(_coverage, _mask, _snapshots, _weaponName, config.Revision, config);
 
             if (config.VerboseLogging.Value)
             {
@@ -305,5 +300,6 @@ namespace GimbalDisplay
         }
     }
 }
+
 
 

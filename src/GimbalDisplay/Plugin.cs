@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using BepInEx;
 using BepInEx.Logging;
+using GimbalDisplay.Core;
 using UnityEngine;
 
 namespace GimbalDisplay
@@ -18,7 +19,7 @@ namespace GimbalDisplay
         public const string PluginName = "Gimbal Display";
         public const string ReleaseVersion = "0.0.1";
         /// <summary>Internal build number, shown as the "(4)" suffix.</summary>
-        public const string BuildNumber = "9";
+        public const string BuildNumber = "10";
         /// <summary>Human readable version: release number + internal build number.</summary>
         public const string PluginVersion = ReleaseVersion + "(" + BuildNumber + ")";
         /// <summary>BepInEx requires a parseable System.Version, so the build number is the 4th part.</summary>
@@ -32,6 +33,7 @@ namespace GimbalDisplay
         private bool _shown = true;
         private bool _overlayTestStarted;
         private bool _legacyInputAvailable = true;
+        private HudPanel _testPanel;
         private readonly Dictionary<string, float> _lastErrorTimes = new Dictionary<string, float>(4);
 
         private void Awake()
@@ -82,12 +84,43 @@ namespace GimbalDisplay
             {
                 if (_config == null || _session == null) return;
                 if (!_config.Enabled.Value || !_shown) return;
+                if (_config.PanelTest.Value) DrawPanelTest();
                 _session.Panel.Draw(_config);
             }
             catch (Exception exception)
             {
                 LogThrottled("gui", exception);
             }
+        }
+
+        /// <summary>Diagnostic (Advanced.PanelTest): draws the 2D panel from a synthetic model.</summary>
+        private void DrawPanelTest()
+        {
+            if (_testPanel == null)
+            {
+                var limits = new TurretLimits(60f, -10f, 45f);
+                var frame = new TurretFrame(Vec3.Right, Vec3.Up, Vec3.Forward);
+                var spec = new TurretSpec("20mm Rotary Cannon", limits, frame);
+                var coverage = new UnionCoverage(spec);
+                CoverageMask mask = coverage.BuildMask(360, 180);
+                var snapshots = new List<TurretSnapshot>
+                {
+                    new TurretSnapshot
+                    {
+                        Limits = limits,
+                        Frame = frame,
+                        Label = "20mm Rotary Cannon",
+                        LimitsFromGame = true,
+                        AimDirection = new Vector3(0.25f, 0.08f, 1f).normalized,
+                    },
+                };
+
+                _testPanel = new HudPanel();
+                _testPanel.SetModel(coverage, mask, snapshots, "20mm Rotary Cannon", 1, _config);
+                _testPanel.Visible = true;
+            }
+
+            _testPanel.Draw(_config);
         }
 
         private void OnDestroy()

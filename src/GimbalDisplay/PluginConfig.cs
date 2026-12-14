@@ -47,6 +47,7 @@ namespace GimbalDisplay
 
         public readonly ConfigEntry<float> ScanInterval;
         public readonly ConfigEntry<bool> OverlayTest;
+        public readonly ConfigEntry<bool> PanelTest;
 
         /// <summary>Incremented whenever any setting changes; used to invalidate cached geometry.</summary>
         public int Revision { get; private set; }
@@ -104,10 +105,10 @@ namespace GimbalDisplay
             ShowTurretOutlines = Bind(file, "Overlay", "ShowTurretOutlines", true,
                 "Draw each turret's own envelope outline in a dimmer colour.");
             ShowGrid = Bind(file, "Overlay", "ShowGrid", true,
-                "Draw the azimuth / elevation grid inside the 2D panel plot.");
-            GridAzStep = Bind(file, "Overlay", "GridAzStep", 30f,
+                "Draw the reference azimuth / elevation grid in the 2D panel plot (45 degrees by default).");
+            GridAzStep = Bind(file, "Overlay", "GridAzStep", 45f,
                 new ConfigDescription("Meridian spacing in degrees (0 disables).", new AcceptableValueRange<float>(0f, 90f)));
-            GridElStep = Bind(file, "Overlay", "GridElStep", 30f,
+            GridElStep = Bind(file, "Overlay", "GridElStep", 45f,
                 new ConfigDescription("Parallel spacing in degrees (0 disables).", new AcceptableValueRange<float>(0f, 90f)));
 
             DrawPanel = Bind(file, "Panel", "DrawPanel", true,
@@ -139,6 +140,8 @@ namespace GimbalDisplay
 
             ScanInterval = Bind(file, "Advanced", "ScanInterval", 0.1f,
                 new ConfigDescription("Seconds between turret scans.", new AcceptableValueRange<float>(0.02f, 1f)));
+            PanelTest = Bind(file, "Advanced", "PanelTest", false,
+                "Diagnostic: draws a synthetic 2D panel (independent of the aircraft) for layout checks.");
             OverlayTest = Bind(file, "Advanced", "OverlayTest", false,
                 "Diagnostic: renders the overlay material into a RenderTexture, logs the resulting " +
                 "brightness and saves overlay-test.png to BepInEx/plugins/GimbalDisplay, then stops.");
@@ -157,6 +160,18 @@ namespace GimbalDisplay
             changed |= ReplaceIf(FillColor, "0.22,0.62,0.90,0.12", "0.18,0.62,0.26,0.12");
             changed |= ReplaceIf(AccentColor, "0.55,0.95,1.00,1.00", "0.55,1.00,0.62,1.00");
             changed |= MigrateLegacyLineColor(file);
+
+            if (Math.Abs(GridAzStep.Value - 30f) < 0.001f)
+            {
+                GridAzStep.Value = 45f;
+                changed = true;
+            }
+
+            if (Math.Abs(GridElStep.Value - 30f) < 0.001f)
+            {
+                GridElStep.Value = 45f;
+                changed = true;
+            }
 
             if (Math.Abs(HudLinePixels.Value - 1.8f) < 0.001f)
             {
@@ -345,4 +360,6 @@ namespace GimbalDisplay
         }
     }
 }
+
+
 

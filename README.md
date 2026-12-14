@@ -31,10 +31,10 @@
     或并集轮廓在两座炮塔交点处的两段）会先按端点方向**拼接成一条链**再画，因此内外边缘在交点处也连续，
     不再使用折角圆盘；5 列顶点渐变（`Overlay.SoftEdges`）做软边，**固定 Additive 混合**，
     `Overlay.Opacity` 控制亮度；
-  - 叠加层内容：并集轮廓 + 每 30° 的方位/俯仰网格 + 每座炮塔自己的包线（可选）；
+  - 叠加层内容：并集轮廓 + 每座炮塔自己的包线（可选）；
   - HUD 二维图：横轴方位（-180°…+180°），纵轴俯仰（-90°…+90°），填充区域即包线。
 - **多炮塔并集**：同一武器站上的多座炮塔（例如双联装）或整车的全部炮塔会被合并成一片区域，
-  内部互相覆盖的边被自动裁掉，只留外轮廓；面板上同时列出每座炮塔各自的极限。
+  内部互相覆盖的边被自动裁掉，只留外轮廓。
 - **当前指向与火控瞄准点**：面板上画出每座炮塔**此刻的实际指向**（白色十字），
   以及游戏火控算出的**瞄准点**（方框，含提前量/弹道解算 `Turret.aimVector`，不是单纯的目标位置）——
   瞄准点在包线内为绿色，超出包线为红色警告。
@@ -49,7 +49,7 @@
 
 ## 安装
 
-**已构建好的 DLL**：见 [Releases](https://github.com/Astervolans/NO-GimbalDisplay/releases)（`v0.0.1-9` 附带
+**已构建好的 DLL**：见 [Releases](https://github.com/Astervolans/NO-GimbalDisplay/releases)（`v0.0.1-10` 附带
 `GimbalDisplay.dll`）；也可以本地执行 `./build.ps1 -Deploy` 直接编译并安装。然后按下面第 2 步放置文件即可。
 
 1. 给 Nuclear Option 安装 **BepInEx 5（x64, Mono）**：
@@ -125,8 +125,8 @@
 | Overlay | `Opacity` | `1.0` | HUD 线条亮度倍率（Additive 下缩放 RGB；0 = 不可见） |
 | Overlay | `SoftEdges` | `true` | 线条两缘按顶点渐变淡出（Additive 下用 RGB 渐变实现软边） |
 | Overlay | `ShowTurretOutlines` | `true` | 每座炮塔自己的包线（暗色） |
-| Overlay | `ShowGrid` | `true` | 二维面板里的方位/俯仰网格（HUD 上不再画网格/填充） |
-| Overlay | `GridAzStep` / `GridElStep` | `30` | 网格间隔（度），0 = 关闭 |
+| Overlay | `ShowGrid` | `true` | 二维面板里的参考网格（默认每 45° 一格，含机头 0° 轴线） |
+| Overlay | `GridAzStep` / `GridElStep` | `45` | 网格间隔（度），0 = 关闭 |
 | Panel | `DrawPanel` | `true` | 左下角二维面板是否可见（`F6` 也可切换） |
 | Panel | `PanelScale` | `0.95` | 面板缩放（自动乘屏幕高度/1080） |
 | Panel | `PanelCenterX` / `PanelCenterY` | `0.12` / `0.16` | 面板**中心**在屏幕上的比例位置（0…1，X 从左、Y 从下） |
@@ -134,6 +134,7 @@
 | Colors | `LineColor` … `WarningColor` | `0,1,0,1` | `r,g,b,a`（0–1）或 `#RRGGBBAA` |
 | Advanced | `ScanInterval` | `0.1` | 炮塔扫描间隔（秒） |
 | Advanced | `OverlayTest` | `false` | 诊断：画布混合/排序测试并保存 `overlay-test.png` |
+| Advanced | `PanelTest` | `false` | 诊断：用合成数据画二维面板（不依赖载具） |
 
 颜色项：`LineColor`（并集轮廓与单炮塔轮廓共用，单炮塔自动调暗）、`GridColor`、`FillColor`、
 `PanelColor`（面板底色）、`AccentColor`（标题/高亮）、`WarningColor`（超出包线）。
@@ -210,8 +211,9 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
   - 混合固定为 **Additive**（`One / One`），`_SrcBlend/_DstBlend` 在 `Hidden/Internal-Colored`
     上直接生效；`Overlay.Opacity` 缩放 RGB（Additive 下 alpha 不起作用）；
   - `Advanced.OverlayTest` 会用两个测试画布（线条在下、半透明红块在上）截图验证混合与排序。
-- 2D：IMGUI 面板 + 一张由并集栅格生成的 `Texture2D`（只在包线/配置变化时重建），
-  十字（当前指向）与方框（火控瞄准点）每帧更新。面板以中心点定位、宽高由文本自动测量，中英文都不截断。
+- 2D：IMGUI 面板 + 一张由并集栅格生成的 `Texture2D`（只在包线/配置变化时重建）；
+  面板不再显示任何角度数字，改为 **45° 参考网格**（45°/90°/135° 等）与**机头指向标记**（方位 0 / 俯仰 0，菱形 + NOSE/机头）；
+  白十字是每座炮塔当前指向，方框是火控瞄准点，每帧更新。面板以中心点定位、宽高由文本自动测量，中英文都不截断。
 - 几何只在**炮塔集合、极限或炮塔座姿态变化**时重建（默认 10 Hz 扫描一次），每帧只更新指向标记，
   对帧率影响可以忽略。
 
@@ -258,11 +260,11 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
    启动时应能看到：
 
    ```
-   [Info   :   BepInEx] Loading [Gimbal Display 0.0.1.9]
+   [Info   :   BepInEx] Loading [Gimbal Display 0.0.1.10]
    [Info   :Gimbal Display] UI language: Chinese (mode=Auto, systemLanguage=ChineseSimplified, culture=zh-CN)
    [Info   :Gimbal Display] Overlay shader: Hidden/Internal-Colored (additive)
    [Info   :Gimbal Display] HUD overlay ready (shader: Hidden/Internal-Colored (additive), blend: Additive, soft edges: on, self-test vertices: 15)
-   [Info   :Gimbal Display] Gimbal Display 0.0.1(9) loaded. Game fields: ok
+   [Info   :Gimbal Display] Gimbal Display 0.0.1(10) loaded. Game fields: ok
    ```
 
 2. **面板完全不出现**

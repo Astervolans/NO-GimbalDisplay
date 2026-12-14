@@ -29,10 +29,6 @@ namespace GimbalDisplay
         private CoverageMask _mask;
         private List<TurretSnapshot> _snapshots = new List<TurretSnapshot>();
         private string _weaponName = string.Empty;
-        private float _envelopeMin;
-        private float _envelopeMax;
-        private bool _envelopeFullAzimuth;
-        private float _azimuthSpan;
         private bool _hasEnvelope;
 
         public bool Visible { get; set; }
@@ -47,9 +43,6 @@ namespace GimbalDisplay
             CoverageMask mask,
             List<TurretSnapshot> snapshots,
             string weaponName,
-            float envelopeMin,
-            float envelopeMax,
-            bool envelopeFullAzimuth,
             int revision,
             PluginConfig config)
         {
@@ -57,10 +50,6 @@ namespace GimbalDisplay
             _mask = mask;
             _snapshots = snapshots ?? new List<TurretSnapshot>();
             _weaponName = weaponName ?? string.Empty;
-            _envelopeMin = envelopeMin;
-            _envelopeMax = envelopeMax;
-            _envelopeFullAzimuth = envelopeFullAzimuth;
-            _azimuthSpan = mask != null ? mask.AzimuthSpanDegrees() : 0f;
             _hasEnvelope = coverage != null && !coverage.IsEmpty;
 
             if (mask != null && (mask != _builtMask || revision != _builtRevision))
@@ -103,12 +92,6 @@ namespace GimbalDisplay
             fill.a = 0.50f;
             Color edge = config.ColorLine;
             edge.a = 1f;
-            Color grid = config.ColorGrid;
-            grid.a = Mathf.Clamp01(grid.a + 0.45f);
-
-            float gridAz = config.GridAzStep.Value;
-            float gridEl = config.GridElStep.Value;
-            bool showGrid = config.ShowGrid.Value;
 
             var pixels = new Color32[width * height];
             for (int y = 0; y < height; y++)
@@ -134,26 +117,12 @@ namespace GimbalDisplay
                         continue;
                     }
 
-                    Color color = fill;
-                    if (showGrid)
-                    {
-                        if (gridAz > 0.1f && IsOnGrid(azimuth, gridAz, 0.7f)) color = grid;
-                        else if (gridEl > 0.1f && IsOnGrid(elevation, gridEl, 0.7f)) color = grid;
-                        else if (Mathf.Abs(elevation) < 0.65f) color = Color.Lerp(color, edge, 0.35f);
-                    }
-
-                    pixels[index] = color;
+                    pixels[index] = fill;
                 }
             }
 
             _plot.SetPixels32(pixels);
             _plot.Apply(false, false);
-        }
-
-        private static bool IsOnGrid(float value, float step, float toleranceDegrees)
-        {
-            float nearest = Mathf.Round(value / step) * step;
-            return Mathf.Abs(Mathf.DeltaAngle(value, nearest)) <= toleranceDegrees;
         }
 
         public void Draw(PluginConfig config)
@@ -169,9 +138,7 @@ namespace GimbalDisplay
             string weapon = string.IsNullOrEmpty(_weaponName)
                 ? Localization.T("vehicle turrets", "载具炮塔")
                 : _weaponName;
-            string envelope = FormatEnvelope();
-            string limits = FormatTurretLimits();
-            BuildAimText(config, out string aim, out string target, out Color targetColor);
+            BuildTargetText(config, out string target, out Color targetColor);
 
             int pad = Mathf.RoundToInt(9f * scale);
             int gap = Mathf.RoundToInt(4f * scale);
@@ -184,13 +151,10 @@ namespace GimbalDisplay
             float titleWidth = Measure(title, _titleStyle) + Measure(count, _smallStyle) + 16f * scale;
             float contentWidth = Mathf.Max(plotW, titleWidth);
             contentWidth = Mathf.Max(contentWidth, Measure(weapon, _textStyle));
-            contentWidth = Mathf.Max(contentWidth, Measure(envelope, _textStyle));
-            contentWidth = Mathf.Max(contentWidth, Measure(limits, _smallStyle));
-            contentWidth = Mathf.Max(contentWidth, Measure(aim, _smallStyle));
             if (!string.IsNullOrEmpty(target)) contentWidth = Mathf.Max(contentWidth, Measure(target, _smallStyle));
 
             float width = Mathf.Clamp(contentWidth + pad * 2f, plotW + pad * 2f, Screen.width * 0.6f);
-            float height = pad + titleH + gap + plotH + gap + textH + textH + smallH + smallH
+            float height = pad + titleH + gap + plotH + gap + textH
                            + (string.IsNullOrEmpty(target) ? 0 : smallH) + Mathf.Round(8f * scale);
 
             float centerX = Mathf.Clamp01(config.PanelCenterX.Value) * Screen.width;
@@ -216,6 +180,9 @@ namespace GimbalDisplay
             GUI.color = Color.white;
             Stroke(plotRect, Mathf.Max(1f, scale * 0.8f), border);
 
+            DrawReferenceGrid(plotRect, scale, config);
+            DrawNose(plotRect, scale, config);
+
             bool limitsMissing = !GameLink.LimitsAvailable;
             Label(titleRect, title, _titleStyle, limitsMissing ? config.ColorWarning : accent);
             Label(titleRect, count, _smallStyle, Color.Lerp(accent, Color.white, 0.35f), TextAnchor.MiddleRight);
@@ -226,18 +193,6 @@ namespace GimbalDisplay
             var lineRect = new Rect(x + pad, lineY, width - pad * 2f, textH);
             DrawFitted(lineRect, weapon, _textStyle, Color.Lerp(accent, Color.white, 0.55f));
             lineY += textH;
-
-            lineRect = new Rect(x + pad, lineY, width - pad * 2f, textH);
-            DrawFitted(lineRect, envelope, _textStyle, Color.Lerp(accent, Color.white, 0.25f));
-            lineY += textH;
-
-            lineRect = new Rect(x + pad, lineY, width - pad * 2f, smallH);
-            DrawFitted(lineRect, limits, _smallStyle, new Color(0.72f, 0.86f, 0.92f, 0.95f));
-            lineY += smallH;
-
-            lineRect = new Rect(x + pad, lineY, width - pad * 2f, smallH);
-            DrawFitted(lineRect, aim, _smallStyle, new Color(0.80f, 0.93f, 0.98f, 0.95f));
-            lineY += smallH;
 
             if (!string.IsNullOrEmpty(target))
             {
@@ -255,18 +210,10 @@ namespace GimbalDisplay
             return count;
         }
 
-        private void BuildAimText(PluginConfig config, out string aim, out string target, out Color targetColor)
+        private void BuildTargetText(PluginConfig config, out string target, out Color targetColor)
         {
-            aim = string.Empty;
             target = string.Empty;
             targetColor = config.ColorAccent;
-
-            TurretSnapshot primary = _snapshots.Count > 0 ? _snapshots[0] : null;
-            if (primary != null)
-            {
-                UnionCoverage.AnglesFromDirection(ToCore(primary.AimDirection), out float azimuth, out float elevation);
-                aim = Localization.T("AIM ", "指向 ") + FormatAngle(azimuth, true) + " " + FormatAngle(elevation, false);
-            }
 
             if (!config.ShowTargets.Value) return;
 
@@ -282,6 +229,62 @@ namespace GimbalDisplay
                          + (covered ? Localization.T("IN ARC", "包线内") : Localization.T("OUT OF ARC", "超出包线"));
                 return;
             }
+        }
+
+        /// <summary>
+        /// Reference grid across the whole plot (45° by default), independent of the coverage fill,
+        /// so directions like 45 / 90 / 135 can be read off even outside the turret's envelope.
+        /// The zero axes are drawn a little stronger and carry the nose marker (see DrawNose).
+        /// </summary>
+        private static void DrawReferenceGrid(Rect plotRect, float scale, PluginConfig config)
+        {
+            if (!config.ShowGrid.Value) return;
+
+            Color line = config.ColorGrid;
+            line.a = Mathf.Clamp01(Mathf.Max(line.a, 0.28f));
+            float thickness = Mathf.Max(1f, scale * 0.6f);
+
+            float azStep = config.GridAzStep.Value;
+            if (azStep > 0.1f)
+            {
+                for (float az = -180f + azStep; az < 180f - 0.01f; az += azStep)
+                {
+                    float x = plotRect.x + (az + 180f) / 360f * plotRect.width;
+                    Fill(new Rect(x - thickness * 0.5f, plotRect.y, thickness, plotRect.height), line);
+                }
+            }
+
+            float elStep = config.GridElStep.Value;
+            if (elStep > 0.1f)
+            {
+                for (float el = -90f + elStep; el < 90f - 0.01f; el += elStep)
+                {
+                    float y = plotRect.y + (90f - el) / 180f * plotRect.height;
+                    Fill(new Rect(plotRect.x, y - thickness * 0.5f, plotRect.width, thickness), line);
+                }
+            }
+
+            // Nose axes: azimuth 0 and elevation 0.
+            Color axis = line;
+            axis.a = Mathf.Clamp01(line.a + 0.22f);
+            float centreX = plotRect.x + plotRect.width * 0.5f;
+            float centreY = plotRect.y + plotRect.height * 0.5f;
+            Fill(new Rect(centreX - thickness * 0.5f, plotRect.y, thickness, plotRect.height), axis);
+            Fill(new Rect(plotRect.x, centreY - thickness * 0.5f, plotRect.width, thickness), axis);
+        }
+
+        private void DrawNose(Rect plotRect, float scale, PluginConfig config)
+        {
+            Vector2 nose = PlotPoint(plotRect, 0f, 0f);
+            Color color = config.ColorAccent;
+            color.a = 0.95f;
+            float size = 9f * scale;
+
+            DrawDiamond(nose, size, Mathf.Max(1f, scale), color);
+
+            float labelHeight = Mathf.CeilToInt(_smallStyle.lineHeight);
+            var labelRect = new Rect(nose.x + size * 0.7f, nose.y - labelHeight, 96f * scale, labelHeight);
+            Label(labelRect, Localization.T("NOSE", "机头"), _smallStyle, color, TextAnchor.MiddleLeft);
         }
 
         private void DrawMarkers(Rect plotRect, float scale, PluginConfig config)
@@ -313,67 +316,6 @@ namespace GimbalDisplay
             float y = plotRect.y + Mathf.Clamp01((90f - elevation) / 180f) * plotRect.height;
             return new Vector2(Mathf.Clamp(x, plotRect.x + 3f, plotRect.xMax - 3f),
                 Mathf.Clamp(y, plotRect.y + 3f, plotRect.yMax - 3f));
-        }
-
-        private string FormatEnvelope()
-        {
-            string azimuth = Localization.T("AZ ", "方位 ") + FormatSpan();
-            string elevation = Localization.T("   EL ", "   俯仰 ")
-                               + FormatNumber(_envelopeMin) + "..." + FormatNumber(_envelopeMax);
-            return azimuth + elevation;
-        }
-
-        private string FormatSpan()
-        {
-            if (_envelopeFullAzimuth) return "360°";
-
-            float span = Mathf.Round(_azimuthSpan);
-            if (span >= 359f) return "360°";
-            if (span <= 0f) return "0°";
-            return span.ToString(CultureInfo.InvariantCulture) + "°";
-        }
-
-        private string FormatTurretLimits()
-        {
-            if (_snapshots == null || _snapshots.Count == 0) return string.Empty;
-
-            var builder = new System.Text.StringBuilder(96);
-            int shown = Mathf.Min(_snapshots.Count, 2);
-            for (int i = 0; i < shown; i++)
-            {
-                TurretSnapshot snapshot = _snapshots[i];
-                if (i > 0) builder.Append("  ");
-                builder.Append(i + 1);
-                builder.Append(snapshot.Limits.FullYaw ? " 360" : " ±" + FormatNumber(snapshot.Limits.YawHalfRange));
-                builder.Append(' ');
-                builder.Append(FormatNumber(snapshot.Limits.ElevationMin));
-                builder.Append("..");
-                builder.Append(FormatNumber(snapshot.Limits.ElevationMax));
-                if (snapshot.Cones.Length > 0) builder.Append('*');
-                if (!snapshot.LimitsFromGame) builder.Append('!');
-            }
-
-            if (_snapshots.Count > shown)
-            {
-                builder.Append("  +");
-                builder.Append(_snapshots.Count - shown);
-            }
-
-            return builder.ToString();
-        }
-
-        private static string FormatAngle(float degrees, bool azimuth)
-        {
-            float normalized = TurretLimits.NormalizeDegrees(degrees);
-            bool negative = normalized < 0f;
-            int value = Mathf.RoundToInt(Mathf.Abs(normalized));
-            string number = value.ToString(azimuth ? "000" : "00", CultureInfo.InvariantCulture);
-            return (negative ? "-" : azimuth ? string.Empty : "+") + number + "°";
-        }
-
-        private static string FormatNumber(float value)
-        {
-            return Mathf.RoundToInt(value).ToString(CultureInfo.InvariantCulture) + "°";
         }
 
         private static string FormatDistance(float metres)

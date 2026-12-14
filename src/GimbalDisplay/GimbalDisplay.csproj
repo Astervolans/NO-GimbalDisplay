@@ -6,8 +6,8 @@
     <AssemblyName>GimbalDisplay</AssemblyName>
     <RootNamespace>GimbalDisplay</RootNamespace>
     <Version>0.0.1</Version>
-    <AssemblyVersion>0.0.1.9</AssemblyVersion>
-    <FileVersion>0.0.1.9</FileVersion>
+    <AssemblyVersion>0.0.1.10</AssemblyVersion>
+    <FileVersion>0.0.1.10</FileVersion>
     <Description>Shows the pointing envelope (gimbal limits) of the turrets the player controls in Nuclear Option, and the union when several turrets are slaved together.</Description>
     <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -105,6 +105,7 @@
   </Target>
 
 </Project>
+
 
 
 

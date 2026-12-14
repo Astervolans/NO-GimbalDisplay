@@ -74,16 +74,7 @@ def plot_image(mask: Image.Image, size: tuple[int, int]) -> Image.Image:
                 pixels[x, y] = EDGE
                 continue
 
-            az = -180 + (x + 0.5) / width * 360
-            el = 90 - (y + 0.5) / height * 180
-            color = FILL
-            if abs(((az + 180) % 30) - 15) > 14.2:
-                color = GRID
-            elif abs(((el + 90) % 30) - 15) > 14.2:
-                color = GRID
-            elif abs(el) < 0.7:
-                color = (110, 210, 240, 200)
-            pixels[x, y] = color
+            pixels[x, y] = FILL
 
     return image
 
@@ -105,22 +96,16 @@ def draw_panel(scale: float = 2.0) -> Image.Image:
     title = "TURRET COVERAGE"
     count = "2 turrets (union)"
     weapon = "AH-99 Tarantula  \u00b7  30 mm turret"
-    envelope = "AZ 255\u00b0    EL -60\u00b0...+30\u00b0"
-    limits = "1 \u00b1120 -60..20    2 \u00b145 -5..30"
-    aim = "AIM 038\u00b0 +02\u00b0"
     target = "AIMPOINT 2.4 km  IN ARC"
 
     content_w = max(
         plot_w * scale,
         width_of(title, title_font) + width_of(count, small_font) + 16 * scale,
         width_of(weapon, text_font),
-        width_of(envelope, text_font),
-        width_of(limits, small_font),
-        width_of(aim, small_font),
         width_of(target, small_font),
     )
     width = int(content_w + pad * 2 * scale)
-    height = int((pad + title_h + gap + plot_h + gap + text_h * 2 + small_h * 3 + 8) * scale)
+    height = int((pad + title_h + gap + plot_h + gap + text_h + small_h + 8) * scale)
 
     panel = Image.new("RGBA", (width, height), PANEL_BG)
     draw = ImageDraw.Draw(panel)
@@ -147,6 +132,34 @@ def draw_panel(scale: float = 2.0) -> Image.Image:
         width=max(1, int(scale * 0.8)),
     )
 
+    # Reference grid at 45 degrees across the whole plot, plus the nose axes (0/0).
+    def plot_x_for(az: float) -> float:
+        return plot_x + (az + 180) / 360 * plot.width
+
+    def plot_y_for(el: float) -> float:
+        return plot_y + (90 - el) / 180 * plot.height
+
+    for az in (-135, -90, -45, 45, 90, 135):
+        px = plot_x_for(az)
+        draw.line([px, plot_y, px, plot_y + plot.height], fill=(66, 140, 82, 110), width=1)
+    for el in (-45, 45):
+        py = plot_y_for(el)
+        draw.line([plot_x, py, plot_x + plot.width, py], fill=(66, 140, 82, 110), width=1)
+    draw.line([plot_x_for(0), plot_y, plot_x_for(0), plot_y + plot.height], fill=(90, 190, 110, 150), width=1)
+    draw.line([plot_x, plot_y_for(0), plot_x + plot.width, plot_y_for(0)], fill=(90, 190, 110, 150), width=1)
+
+    # Nose marker at azimuth 0 / elevation 0.
+    nose_x, nose_y = plot_x_for(0), plot_y_for(0)
+    nose_r = 5 * scale
+    draw.line(
+        [(nose_x, nose_y - nose_r), (nose_x + nose_r, nose_y), (nose_x, nose_y + nose_r),
+         (nose_x - nose_r, nose_y), (nose_x, nose_y - nose_r)],
+        fill=(140, 255, 168, 240),
+        width=max(1, int(scale)),
+    )
+    draw.text((nose_x + nose_r + 4, nose_y - small_font.size * 0.6), "NOSE", font=small_font,
+              fill=(140, 255, 168, 240))
+
     # Markers: current aim (white cross) and target (accent square).
     def marker_position(az: float, el: float) -> tuple[float, float]:
         return (
@@ -169,9 +182,6 @@ def draw_panel(scale: float = 2.0) -> Image.Image:
     y = (pad * 0.55 + title_h + gap + plot_h + gap) * scale
     lines = [
         (weapon, text_font, text_h, (188, 232, 198)),
-        (envelope, text_font, text_h, (170, 226, 186)),
-        (limits, small_font, small_h, (146, 200, 158)),
-        (aim, small_font, small_h, (180, 245, 196)),
         (target, small_font, small_h, (140, 255, 170)),
     ]
     for text, fnt, box_h, color in lines:
@@ -194,7 +204,7 @@ def compose_panel() -> Image.Image:
             color = (int(28 + 18 * (1 - t)), int(38 + 20 * (1 - t)), int(30 + 14 * (1 - t)))
         draw.line([0, row, 720, row], fill=color)
 
-    draw.text((30, 20), "Nuclear Option  \u00b7  Gimbal Display 1.4.0", font=font(20), fill=(120, 150, 160))
+    draw.text((30, 20), "Nuclear Option  \u00b7  Gimbal Display 0.0.1(10)", font=font(20), fill=(120, 150, 160))
     draw.text((30, 48), "HUD panel, centred at PanelCenterX/Y = 0.12 / 0.16", font=font(17), fill=(96, 128, 140))
 
     panel = draw_panel()
@@ -301,7 +311,7 @@ def compose_hud_projection() -> Image.Image:
     plate = Image.new("RGB", (760, 104), (6, 12, 16))
     canvas.paste(plate, (24, 20))
     draw.rectangle([24, 20, 24 + 759, 20 + 103], outline=(40, 62, 70))
-    draw.text((40, 32), "Nuclear Option  \u00b7  Gimbal Display 1.4.0", font=font(22),
+    draw.text((40, 32), "Nuclear Option  \u00b7  Gimbal Display 0.0.1(10)", font=font(22),
               fill=(120, 150, 160))
     draw.text((40, 64), "HUD overlay: thick green silhouette with a thin inset edge, no fill or grid.\n"
                         "Projected at infinity, so it does not move with the airframe's position.",
