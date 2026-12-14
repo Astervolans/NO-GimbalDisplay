@@ -3,6 +3,17 @@ using UnityEngine;
 
 namespace GimbalDisplay
 {
+    /// <summary>One projected run with the hull-space directions of its two ends (used for stitching).</summary>
+    internal sealed class RibbonRun
+    {
+        internal readonly List<Vector2> Points = new List<Vector2>(64);
+        internal Vector3 StartDirection;
+        internal Vector3 EndDirection;
+        internal bool Closed;
+        internal bool NoStitch;
+        internal bool Used;
+    }
+
     /// <summary>
     /// Builds anti-aliased thick polylines as a single continuous ribbon.
     ///
@@ -13,9 +24,146 @@ namespace GimbalDisplay
     internal static class HudRibbon
     {
         public const int MaxVertices = 64000;
+        /// <summary>Endpoints closer than this (unit-direction space) belong to the same contour.</summary>
+        private const float StitchTolerance = 0.06f;
 
         private static readonly float[] SoftProfile = { 0f, 0.45f, 1f, 0.45f, 0f };
         private static readonly float[] HardProfile = { 1f, 1f };
+
+        /// <summary>
+        /// Draws a set of runs, first stitching together run endpoints that meet (a few sample steps
+        /// apart at the most). Outlines split into several polylines - e.g. the four edges of a
+        /// constrained turret or two turret edges meeting at a union corner - become one continuous
+        /// ribbon, so the inner and outer edges stay continuous across those junctions.
+        /// </summary>
+        public static void AddChained(List<RibbonRun> runs, Color32 color, float halfWidth, bool softEdges,
+            List<Vector3> vertices, List<Color32> colors, List<int> triangles)
+        {
+            if (runs == null || runs.Count == 0) return;
+
+            for (int i = 0; i < runs.Count; i++)
+            {
+                runs[i].Used = false;
+            }
+
+            var chain = new List<Vector2>(512);
+
+            for (int i = 0; i < runs.Count; i++)
+            {
+                RibbonRun first = runs[i];
+                if (first.Used) continue;
+                first.Used = true;
+
+                chain.Clear();
+                chain.AddRange(first.Points);
+                Vector3 startDirection = first.StartDirection;
+                Vector3 endDirection = first.EndDirection;
+                bool closed = first.Closed;
+
+                if (!closed)
+                {
+                    int guard = 0;
+                    while (guard++ <= runs.Count)
+                    {
+                        RibbonRun next = FindRun(runs, endDirection, out bool matchedStart);
+                        if (next == null) break;
+                        next.Used = true;
+
+                        if (matchedStart)
+                        {
+                            AppendPoints(chain, next.Points, false);
+                            endDirection = next.EndDirection;
+                        }
+                        else
+                        {
+                            AppendPoints(chain, next.Points, true);
+                            endDirection = next.StartDirection;
+                        }
+                    }
+
+                    guard = 0;
+                    while (guard++ <= runs.Count)
+                    {
+                        RibbonRun previous = FindRun(runs, startDirection, out bool matchedStart);
+                        if (previous == null) break;
+                        previous.Used = true;
+
+                        if (matchedStart)
+                        {
+                            PrependPoints(chain, previous.Points, true);
+                            startDirection = previous.EndDirection;
+                        }
+                        else
+                        {
+                            PrependPoints(chain, previous.Points, false);
+                            startDirection = previous.StartDirection;
+                        }
+                    }
+
+                    closed = chain.Count > 2
+                             && (endDirection - startDirection).sqrMagnitude < StitchTolerance * StitchTolerance;
+                }
+
+                Add(chain, closed, color, halfWidth, softEdges, vertices, colors, triangles);
+            }
+        }
+
+        private static RibbonRun FindRun(List<RibbonRun> runs, Vector3 target, out bool matchedStart)
+        {
+            RibbonRun best = null;
+            matchedStart = false;
+            float bestSquared = StitchTolerance * StitchTolerance;
+
+            for (int i = 0; i < runs.Count; i++)
+            {
+                RibbonRun run = runs[i];
+                if (run.Used || run.Closed || run.NoStitch || run.Points.Count < 2) continue;
+
+                float startSquared = (run.StartDirection - target).sqrMagnitude;
+                if (startSquared < bestSquared)
+                {
+                    bestSquared = startSquared;
+                    best = run;
+                    matchedStart = true;
+                }
+
+                float endSquared = (run.EndDirection - target).sqrMagnitude;
+                if (endSquared < bestSquared)
+                {
+                    bestSquared = endSquared;
+                    best = run;
+                    matchedStart = false;
+                }
+            }
+
+            return best;
+        }
+
+        private static void AppendPoints(List<Vector2> chain, List<Vector2> points, bool reverse)
+        {
+            int count = points.Count;
+            if (count == 0) return;
+
+            Vector2 first = reverse ? points[count - 1] : points[0];
+            int start = chain.Count > 0 && (chain[chain.Count - 1] - first).sqrMagnitude < 1e-4f ? 1 : 0;
+            for (int i = start; i < count; i++)
+            {
+                chain.Add(reverse ? points[count - 1 - i] : points[i]);
+            }
+        }
+
+        private static void PrependPoints(List<Vector2> chain, List<Vector2> points, bool reverse)
+        {
+            int count = points.Count;
+            if (count == 0) return;
+
+            Vector2 last = reverse ? points[0] : points[count - 1];
+            int end = chain.Count > 0 && (chain[0] - last).sqrMagnitude < 1e-4f ? count - 1 : count;
+            for (int i = end - 1; i >= 0; i--)
+            {
+                chain.Insert(0, reverse ? points[count - 1 - i] : points[i]);
+            }
+        }
 
         /// <summary>
         /// Appends one polyline to the mesh. Returns false when it was skipped (too few points or the

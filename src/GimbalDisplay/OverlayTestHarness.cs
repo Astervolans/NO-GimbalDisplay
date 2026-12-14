@@ -135,15 +135,31 @@ namespace GimbalDisplay
 
             HudRibbon.Add(circle, true, color, 2f, true, graphic.Vertices, graphic.Colors, graphic.Triangles);
 
-            // Sharp-cornered square, offset left/up.
-            var square = new List<Vector2>
+            // Sharp-cornered square made of four separate runs, each shortened by 2 px at both ends:
+            // this simulates the split outlines of the real renderer and must be stitched into one
+            // continuous ribbon (gap is below the direction-space stitch tolerance).
+            var corner = new[]
             {
                 center + new Vector2(-radius * 0.75f, radius * 0.35f),
                 center + new Vector2(-radius * 0.15f, radius * 0.35f),
                 center + new Vector2(-radius * 0.15f, radius * 0.85f),
                 center + new Vector2(-radius * 0.75f, radius * 0.85f),
             };
-            HudRibbon.Add(square, true, color, 2f, true, graphic.Vertices, graphic.Colors, graphic.Triangles);
+            var squareRuns = new List<RibbonRun>(4);
+            for (int edge = 0; edge < 4; edge++)
+            {
+                Vector2 a = corner[edge];
+                Vector2 b = corner[(edge + 1) % 4];
+                Vector2 direction = (b - a).normalized;
+                var run = new RibbonRun();
+                run.Points.Add(a + direction * 2f);
+                run.Points.Add(b - direction * 2f);
+                run.StartDirection = ToDirection(run.Points[0]);
+                run.EndDirection = ToDirection(run.Points[1]);
+                squareRuns.Add(run);
+            }
+
+            HudRibbon.AddChained(squareRuns, color, 2f, true, graphic.Vertices, graphic.Colors, graphic.Triangles);
 
             // Straight run.
             var line = new List<Vector2>
@@ -152,6 +168,11 @@ namespace GimbalDisplay
                 center + new Vector2(radius * 1.3f, -radius * 0.7f),
             };
             HudRibbon.Add(line, false, color, 2f, true, graphic.Vertices, graphic.Colors, graphic.Triangles);
+        }
+
+        private static Vector3 ToDirection(Vector2 point)
+        {
+            return new Vector3(point.x / 100f, point.y / 100f, 0f);
         }
 
         /// <summary>Capture the backbuffer and encode it ourselves so the diagnostic always writes a file.</summary>
@@ -185,4 +206,3 @@ namespace GimbalDisplay
         }
     }
 }
-

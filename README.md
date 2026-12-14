@@ -27,7 +27,8 @@
     因此在 **3D 场景/座舱之上**（游戏用第二台座舱相机渲染座舱，DrawMesh 会被它盖住）、
     同时 **在所有原生 HUD 画布之下**，不会挡住仪表；顶点按相机姿态投影、无视差，
     也不会出现在 MFD / 武器摄像头里；
-  - **连续线条**：每条折线是一条共享顶点的斜接（miter）带，内外边缘在折角处连成一体，
+  - **连续线条**：每条折线是一条共享顶点的斜接（miter）带，分段折线（例如受限炮塔的四条边、
+    或并集轮廓在两座炮塔交点处的两段）会先按端点方向**拼接成一条链**再画，因此内外边缘在交点处也连续，
     不再使用折角圆盘；5 列顶点渐变（`Overlay.SoftEdges`）做软边，**固定 Additive 混合**，
     `Overlay.Opacity` 控制亮度；
   - 叠加层内容：并集轮廓 + 每 30° 的方位/俯仰网格 + 每座炮塔自己的包线（可选）；
@@ -48,7 +49,7 @@
 
 ## 安装
 
-**已构建好的 DLL**：见 [Releases](https://github.com/Astervolans/NO-GimbalDisplay/releases)（`v0.0.1-8` 附带
+**已构建好的 DLL**：见 [Releases](https://github.com/Astervolans/NO-GimbalDisplay/releases)（`v0.0.1-9` 附带
 `GimbalDisplay.dll`）；也可以本地执行 `./build.ps1 -Deploy` 直接编译并安装。然后按下面第 2 步放置文件即可。
 
 1. 给 Nuclear Option 安装 **BepInEx 5（x64, Mono）**：
@@ -203,6 +204,9 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
   - 只按主相机姿态投影（没有位置），所以不会出现在 MFD / 武器摄像头里、无视差；
   - 线条是沿着折线逐点求**角平分线斜接偏移**的连续带（5 列顶点渐变做软边，斜接限制 2.5），
     相邻线段的顶点共享，内外边缘在折角处完全连续；不再有折角圆盘；
+  - **端点拼接**：同一层里端点方向相距 ≤ 0.06 弧度（约 3.4°，覆盖 1°–2° 采样步长）的折线会按端点
+    首尾相接成一条链再画，解决受限炮塔的四条边、并集轮廓在不同炮塔交点处的断口；
+    绕到相机背后的闭合轮廓不做拼接，避免跨屏连错；
   - 混合固定为 **Additive**（`One / One`），`_SrcBlend/_DstBlend` 在 `Hidden/Internal-Colored`
     上直接生效；`Overlay.Opacity` 缩放 RGB（Additive 下 alpha 不起作用）；
   - `Advanced.OverlayTest` 会用两个测试画布（线条在下、半透明红块在上）截图验证混合与排序。
@@ -254,11 +258,11 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
    启动时应能看到：
 
    ```
-   [Info   :   BepInEx] Loading [Gimbal Display 0.0.1.8]
+   [Info   :   BepInEx] Loading [Gimbal Display 0.0.1.9]
    [Info   :Gimbal Display] UI language: Chinese (mode=Auto, systemLanguage=ChineseSimplified, culture=zh-CN)
    [Info   :Gimbal Display] Overlay shader: Hidden/Internal-Colored (additive)
    [Info   :Gimbal Display] HUD overlay ready (shader: Hidden/Internal-Colored (additive), blend: Additive, soft edges: on, self-test vertices: 15)
-   [Info   :Gimbal Display] Gimbal Display 0.0.1(8) loaded. Game fields: ok
+   [Info   :Gimbal Display] Gimbal Display 0.0.1(9) loaded. Game fields: ok
    ```
 
 2. **面板完全不出现**
@@ -345,5 +349,4 @@ union in vehicle space, projects it at infinity as a HUD overlay plus a compact 
 live pointing direction and whether the current target is inside the envelope. Nothing is modified
 server-side; the mod is read-only. Build with `./build.ps1 -Deploy`; `./build.ps1 -Check` runs the
 geometry test-suite and a compile check that does not need the game installed.
-
 

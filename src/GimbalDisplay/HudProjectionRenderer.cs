@@ -46,7 +46,7 @@ namespace GimbalDisplay
         private int _lastWidth = -1;
         private int _lastHeight = -1;
 
-        private readonly List<Vector2> _points = new List<Vector2>(2048);
+        private readonly List<RibbonRun> _runs = new List<RibbonRun>(64);
         private readonly List<Vector2> _link = new List<Vector2>(2);
         private bool[] _valid = new bool[0];
 
@@ -164,6 +164,7 @@ namespace GimbalDisplay
         private void Append(List<Polyline> polylines, Color32 color, float halfWidth, Quaternion hullRotation)
         {
             if (halfWidth <= 0f) return;
+            _runs.Clear();
 
             for (int i = 0; i < polylines.Count; i++)
             {
@@ -177,35 +178,44 @@ namespace GimbalDisplay
                 bool closed = count >= 3
                               && (polyline.Points[0] - polyline.Points[count - 1]).SqrLength < 1e-6f;
 
-                int runStart = -1;
                 bool allValid = true;
+                int firstRunIndex = _runs.Count;
+                RibbonRun current = null;
+                RibbonRun firstRun = null;
                 for (int p = 0; p < count; p++)
                 {
                     Vec3 direction = ToCore(hullRotation * ToVector(polyline.Points[p]));
                     bool ok = _projector.ProjectSegment(direction, direction, out Vec2 screen, out _);
                     _valid[p] = ok;
-                    if (!ok) allValid = false;
 
-                    if (ok)
+                    if (!ok)
                     {
-                        if (runStart < 0)
-                        {
-                            _points.Clear();
-                            runStart = p;
-                        }
+                        allValid = false;
+                        current = null;
+                        continue;
+                    }
 
-                        _points.Add(new Vector2(screen.X, screen.Y));
-                    }
-                    else if (runStart >= 0)
+                    if (current == null)
                     {
-                        FlushRun(false, halfWidth, color);
-                        runStart = -1;
+                        current = new RibbonRun();
+                        if (firstRun == null) firstRun = current;
+                        _runs.Add(current);
+                        current.StartDirection = ToVector(direction);
                     }
+
+                    current.Points.Add(new Vector2(screen.X, screen.Y));
+                    current.EndDirection = ToVector(direction);
                 }
 
-                if (runStart >= 0)
+                if (closed && allValid && firstRun != null)
                 {
-                    FlushRun(closed && allValid, halfWidth, color);
+                    firstRun.Closed = true;
+                }
+                else if (closed && !allValid)
+                {
+                    // A closed loop that leaves the camera's front half: do not let its clipped runs
+                    // be bridged across the invisible part.
+                    for (int r = firstRunIndex; r < _runs.Count; r++) _runs[r].NoStitch = true;
                 }
 
                 // Segments that cross the near plane: draw their clipped part as a short run so the
@@ -225,12 +235,8 @@ namespace GimbalDisplay
                         _graphic.Vertices, _graphic.Colors, _graphic.Triangles);
                 }
             }
-        }
 
-        private void FlushRun(bool closed, float halfWidth, Color32 color)
-        {
-            if (_points.Count < 2) return;
-            HudRibbon.Add(_points, closed, color, halfWidth, _softEdges,
+            HudRibbon.AddChained(_runs, color, halfWidth, _softEdges,
                 _graphic.Vertices, _graphic.Colors, _graphic.Triangles);
         }
 
