@@ -342,16 +342,52 @@ MIT。Nuclear Option 是 Shockfront Studios 的商标，本模组非官方、与
 
 ---
 
-## English summary
+## English
 
 **Gimbal Display** is a client-side BepInEx 5 plugin for *Nuclear Option* that visualises the mechanical
-pointing envelope of the turrets the player currently controls (the selected weapon station, or every
-turret on the vehicle) and the **union** of those envelopes when several turrets are slaved together.
-It reads the game's own `Turret.traverseRange` / `minElevation` / `maxElevation` limits, rasterises the
-union in vehicle space, projects it at infinity as a HUD overlay plus a compact azimuth/elevation plot, and marks the
-live pointing direction and whether the current target is inside the envelope. Nothing is modified
-server-side; the mod is read-only. Build with `./build.ps1 -Deploy`; `./build.ps1 -Check` runs the
-geometry test-suite and a compile check that does not need the game installed.
+pointing envelope of the turrets the player currently controls — the selected weapon station's
+turrets, or every turret on the vehicle — and the **union** of those envelopes when several turrets
+are slaved together. It reads the game's own `Turret.traverseRange`, `minElevation`, `maxElevation`
+and `firingCones`, rasterises the union in vehicle space, and draws:
 
+- **a HUD overlay at infinity** — a `ScreenSpaceOverlay` canvas sorted below the game's HUD canvases
+  (and therefore above the 3D scene and the separate cockpit camera), with additive blending, a thick
+  outer edge and a thin inset edge. It only follows the player camera, so it never appears in MFD or
+  weapon-camera renders and does not move with the airframe's position.
+- **a compact 2D azimuth / elevation panel** — the union fill, a 45° reference grid, a white cross for
+  every turret's current pointing direction and a square for the game's fire-control aim point
+  (`Turret.aimVector`, lead / ballistic solution), green inside the envelope and red outside. No
+  numeric angle read-outs are shown.
+
+When the game's own HUD is hidden (pause / settings, full-screen map, Hide UI, orbit / flyby / free
+cameras) the overlay is hidden too. Nothing is modified server-side; the plugin is read-only and does
+not send network traffic.
+
+### Install
+
+1. Install **BepInEx 5 (x64, Mono)** into the Nuclear Option folder.
+2. Download `NO-GimbalDisplay.zip` from
+   [Releases](https://github.com/Astervolans/NO-GimbalDisplay/releases), extract `GimbalDisplay.dll`
+   and copy it to `<game>/BepInEx/plugins/GimbalDisplay/GimbalDisplay.dll`.
+3. Launch the game. Default keys: `F7` toggles the HUD overlay, `F6` toggles only the 2D panel,
+   `F9` writes a diagnostic dump to the BepInEx log.
+
+### Default appearance
+
+The defaults match the current configuration: HUD line width `8` px, per-turret outlines off, grid
+on at 45°, panel scale `0.81`, panel centred at `0.4977 / 0.0704`, line colour `0,1,0,1`, panel
+colours as listed in the configuration table above. `Overlay.Blend` does not exist — the overlay is
+fixed to additive blending (game shaders otherwise ignore runtime blend changes).
+
+### Build and test
+
+```powershell
+./build.ps1 -Deploy   # build against the installed game and deploy to BepInEx/plugins/GimbalDisplay
+./build.ps1 -Check    # 406 geometry tests + compile check against stubs, no game needed
+```
+
+Source code is MIT-licensed and unobfuscated. This mod was created with substantial AI assistance
+(declared to NOMNOM as `isAiAssisted: True`). Nuclear Option is a trademark of Shockfront Studios;
+this mod is unofficial and not affiliated with them.
 
 
