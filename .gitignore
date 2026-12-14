@@ -1,0 +1,18 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.dotSettings.user
+
+# Test / tooling output
+tests/**/bin/
+tests/**/obj/
+tools/**/bin/
+tools/**/obj/
+tests/CoreTests/bin/**/preview/
+docs/*.ppm
+
+# Generated mod output
+dist/
+*.zip

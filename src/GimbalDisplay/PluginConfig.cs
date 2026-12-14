@@ -1,0 +1,243 @@
+using System;
+using BepInEx.Configuration;
+using UnityEngine;
+
+namespace GimbalDisplay
+{
+    /// <summary>All BepInEx configuration entries, with change notification for live rebuilds.</summary>
+    internal sealed class PluginConfig
+    {
+        public readonly ConfigEntry<bool> Enabled;
+        public readonly ConfigEntry<KeyboardShortcut> ToggleKey;
+        public readonly ConfigEntry<KeyboardShortcut> DumpKey;
+        public readonly ConfigEntry<KeyboardShortcut> PanelKey;
+        public readonly ConfigEntry<string> Language;
+        public readonly ConfigEntry<bool> DumpOnStart;
+        public readonly ConfigEntry<bool> VerboseLogging;
+        public readonly ConfigEntry<bool> FollowGameHud;
+
+        public readonly ConfigEntry<string> Mode;
+        public readonly ConfigEntry<string> Source;
+        public readonly ConfigEntry<bool> IncludeDisabledTurrets;
+        public readonly ConfigEntry<float> FallbackYawHalfRange;
+        public readonly ConfigEntry<float> FallbackElevationMin;
+        public readonly ConfigEntry<float> FallbackElevationMax;
+
+        public readonly ConfigEntry<bool> DrawOverlay;
+        public readonly ConfigEntry<float> HudLinePixels;
+        public readonly ConfigEntry<bool> ShowTurretOutlines;
+        public readonly ConfigEntry<bool> ShowGrid;
+        public readonly ConfigEntry<float> GridAzStep;
+        public readonly ConfigEntry<float> GridElStep;
+
+        public readonly ConfigEntry<bool> DrawPanel;
+        public readonly ConfigEntry<float> PanelScale;
+        public readonly ConfigEntry<float> PanelCenterX;
+        public readonly ConfigEntry<float> PanelCenterY;
+        public readonly ConfigEntry<bool> ShowTargets;
+
+        public readonly ConfigEntry<string> UnionColor;
+        public readonly ConfigEntry<string> TurretColor;
+        public readonly ConfigEntry<string> GridColor;
+        public readonly ConfigEntry<string> FillColor;
+        public readonly ConfigEntry<string> PanelColor;
+        public readonly ConfigEntry<string> AccentColor;
+        public readonly ConfigEntry<string> WarningColor;
+
+        public readonly ConfigEntry<float> ScanInterval;
+
+        /// <summary>Incremented whenever any setting changes; used to invalidate cached geometry.</summary>
+        public int Revision { get; private set; }
+
+        public PluginConfig(ConfigFile file)
+        {
+            Enabled = Bind(file, "General", "Enabled", true,
+                "Master switch. Also toggled at runtime with ToggleKey.");
+            ToggleKey = Bind(file, "General", "ToggleKey", new KeyboardShortcut(KeyCode.F7),
+                "Show / hide the turret coverage display.");
+            DumpKey = Bind(file, "General", "DumpKey", new KeyboardShortcut(KeyCode.F9),
+                "Write the current turret / weapon station data to the BepInEx log (for troubleshooting).");
+            PanelKey = Bind(file, "General", "PanelKey", new KeyboardShortcut(KeyCode.F6),
+                "Show / hide only the 2D panel (writes Panel.DrawPanel).");
+            FollowGameHud = Bind(file, "General", "FollowGameHud", true,
+                "Hide the overlay whenever the game's own HUD is hidden (pause menu, settings, full-screen map). " +
+                "Turn off to keep drawing in menus.");
+            Language = Bind(file, "General", "Language", "Auto",
+                new ConfigDescription("HUD text language.", new AcceptableValueList<string>("Auto", "English", "Chinese")));
+            DumpOnStart = Bind(file, "General", "DumpOnStart", false,
+                "Write a diagnostic dump the first time a turret is found.");
+            VerboseLogging = Bind(file, "General", "VerboseLogging", false,
+                "Log every rebuild (noisy).");
+
+            Mode = Bind(file, "Scope", "Mode", "Auto",
+                new ConfigDescription(
+                    "Which turrets are drawn. Auto: the selected weapon station's turrets, or every turret on the vehicle when the station has none. " +
+                    "CurrentStation: only the selected station. AllTurrets: the union of every turret on the vehicle.",
+                    new AcceptableValueList<string>("Auto", "CurrentStation", "AllTurrets")));
+            Source = Bind(file, "Scope", "Source", "Player",
+                new ConfigDescription(
+                    "Which vehicle is inspected. Player: your own aircraft. Camera: whatever the camera currently follows " +
+                    "(useful when driving a ground vehicle or spectating; always shows all turrets).",
+                    new AcceptableValueList<string>("Player", "Camera")));
+            IncludeDisabledTurrets = Bind(file, "Scope", "IncludeDisabledTurrets", false,
+                "Also include turrets whose component is disabled (destroyed weapon stations).");
+            FallbackYawHalfRange = Bind(file, "Scope", "FallbackYawHalfRange", 180f,
+                new ConfigDescription("Used only if the game's traverse limit field cannot be read.", new AcceptableValueRange<float>(0f, 180f)));
+            FallbackElevationMin = Bind(file, "Scope", "FallbackElevationMin", -10f,
+                new ConfigDescription("Used only if the game's elevation limits cannot be read.", new AcceptableValueRange<float>(-90f, 90f)));
+            FallbackElevationMax = Bind(file, "Scope", "FallbackElevationMax", 60f,
+                new ConfigDescription("Used only if the game's elevation limits cannot be read.", new AcceptableValueRange<float>(-90f, 90f)));
+
+            DrawOverlay = Bind(file, "Overlay", "DrawOverlay", true,
+                "Draw the coverage envelope as a HUD projection at infinity.");
+            HudLinePixels = Bind(file, "Overlay", "HudLinePixels", 1.8f,
+                new ConfigDescription("Line thickness in pixels for the HUD (infinity) projection.",
+                    new AcceptableValueRange<float>(0.5f, 8f)));
+            ShowTurretOutlines = Bind(file, "Overlay", "ShowTurretOutlines", true,
+                "Draw each turret's own envelope outline in a dimmer colour.");
+            ShowGrid = Bind(file, "Overlay", "ShowGrid", true,
+                "Draw azimuth / elevation grid arcs inside the coverage.");
+            GridAzStep = Bind(file, "Overlay", "GridAzStep", 30f,
+                new ConfigDescription("Meridian spacing in degrees (0 disables).", new AcceptableValueRange<float>(0f, 90f)));
+            GridElStep = Bind(file, "Overlay", "GridElStep", 30f,
+                new ConfigDescription("Parallel spacing in degrees (0 disables).", new AcceptableValueRange<float>(0f, 90f)));
+
+            DrawPanel = Bind(file, "Panel", "DrawPanel", true,
+                "Draw the 2D azimuth / elevation plot.");
+            PanelScale = Bind(file, "Panel", "PanelScale", 0.95f,
+                new ConfigDescription("Scale of the HUD panel.", new AcceptableValueRange<float>(0.5f, 2f)));
+            PanelCenterX = Bind(file, "Panel", "PanelCenterX", 0.12f,
+                new ConfigDescription("Horizontal position of the panel centre, 0 = left edge, 1 = right edge.",
+                    new AcceptableValueRange<float>(0f, 1f)));
+            PanelCenterY = Bind(file, "Panel", "PanelCenterY", 0.16f,
+                new ConfigDescription("Vertical position of the panel centre, 0 = bottom edge, 1 = top edge.",
+                    new AcceptableValueRange<float>(0f, 1f)));
+            ShowTargets = Bind(file, "Panel", "ShowTargets", true,
+                "Mark the current target bearing and whether it is inside the coverage.");
+
+            UnionColor = Bind(file, "Colors", "UnionColor", "0.42,0.92,0.98,0.95",
+                "Union silhouette colour (r,g,b,a in 0..1 or #RRGGBBAA).");
+            TurretColor = Bind(file, "Colors", "TurretColor", "0.30,0.68,0.86,0.55",
+                "Per-turret outline colour.");
+            GridColor = Bind(file, "Colors", "GridColor", "0.32,0.74,0.90,0.20",
+                "Grid arc colour.");
+            FillColor = Bind(file, "Colors", "FillColor", "0.22,0.62,0.90,0.12",
+                "Fill colour of the 2D plot area.");
+            PanelColor = Bind(file, "Colors", "PanelColor", "0.015,0.043,0.058,0.80",
+                "HUD panel background.");
+            AccentColor = Bind(file, "Colors", "AccentColor", "0.55,0.95,1.00,1.00",
+                "HUD panel title / highlight colour.");
+            WarningColor = Bind(file, "Colors", "WarningColor", "1.00,0.42,0.36,1.00",
+                "Colour used for out-of-envelope warnings.");
+
+            ScanInterval = Bind(file, "Advanced", "ScanInterval", 0.1f,
+                new ConfigDescription("Seconds between turret scans.", new AcceptableValueRange<float>(0.02f, 1f)));
+
+        }
+
+        private void OnEntryChanged(object sender, EventArgs args)
+        {
+            Revision++;
+        }
+
+        private ConfigEntry<T> Bind<T>(ConfigFile file, string section, string key, T value, string description)
+        {
+            ConfigEntry<T> entry = file.Bind(section, key, value, new ConfigDescription(description));
+            entry.SettingChanged += OnEntryChanged;
+            return entry;
+        }
+
+        private ConfigEntry<T> Bind<T>(ConfigFile file, string section, string key, T value, ConfigDescription description)
+        {
+            ConfigEntry<T> entry = file.Bind(section, key, value, description);
+            entry.SettingChanged += OnEntryChanged;
+            return entry;
+        }
+
+        // ------------------------------------------------------------ parsed values
+
+        public Color ColorUnion
+        {
+            get { return Colors.Parse(UnionColor.Value, new Color(0.42f, 0.92f, 0.98f, 0.95f)); }
+        }
+
+        public Color ColorTurret
+        {
+            get { return Colors.Parse(TurretColor.Value, new Color(0.30f, 0.68f, 0.86f, 0.55f)); }
+        }
+
+        public Color ColorGrid
+        {
+            get { return Colors.Parse(GridColor.Value, new Color(0.32f, 0.74f, 0.90f, 0.20f)); }
+        }
+
+        public Color ColorFill
+        {
+            get { return Colors.Parse(FillColor.Value, new Color(0.22f, 0.62f, 0.90f, 0.12f)); }
+        }
+
+        public Color ColorPanel
+        {
+            get { return Colors.Parse(PanelColor.Value, new Color(0.015f, 0.043f, 0.058f, 0.80f)); }
+        }
+
+        public Color ColorAccent
+        {
+            get { return Colors.Parse(AccentColor.Value, new Color(0.55f, 0.95f, 1f, 1f)); }
+        }
+
+        public Color ColorWarning
+        {
+            get { return Colors.Parse(WarningColor.Value, new Color(1f, 0.42f, 0.36f, 1f)); }
+        }
+    }
+
+    internal static class Colors
+    {
+        public static Color Parse(string text, Color fallback)
+        {
+            if (string.IsNullOrEmpty(text)) return fallback;
+            text = text.Trim();
+
+            try
+            {
+                if (text.StartsWith("#", StringComparison.Ordinal))
+                {
+                    string hex = text.Substring(1);
+                    if (hex.Length == 6) hex += "FF";
+                    if (hex.Length != 8) return fallback;
+
+                    byte r = Convert.ToByte(hex.Substring(0, 2), 16);
+                    byte g = Convert.ToByte(hex.Substring(2, 2), 16);
+                    byte b = Convert.ToByte(hex.Substring(4, 2), 16);
+                    byte a = Convert.ToByte(hex.Substring(6, 2), 16);
+                    return new Color(r / 255f, g / 255f, b / 255f, a / 255f);
+                }
+
+                string[] parts = text.Split(',');
+                if (parts.Length < 3) return fallback;
+
+                float r2 = ParseComponent(parts[0], fallback.r);
+                float g2 = ParseComponent(parts[1], fallback.g);
+                float b2 = ParseComponent(parts[2], fallback.b);
+                float a2 = parts.Length > 3 ? ParseComponent(parts[3], fallback.a) : fallback.a;
+                return new Color(r2, g2, b2, a2);
+            }
+            catch (Exception)
+            {
+                return fallback;
+            }
+        }
+
+        private static float ParseComponent(string text, float fallback)
+        {
+            if (!float.TryParse(text.Trim(), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out float value))
+            {
+                return fallback;
+            }
+
+            return Mathf.Clamp01(value);
+        }
+    }
+}

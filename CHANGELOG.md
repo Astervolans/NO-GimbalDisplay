@@ -1,0 +1,38 @@
+# Changelog
+
+## 1.3.0
+
+- **移除**世界空间穹顶（`Dome.Mode`/`Radius`/`VerticalOffset`/`LineWidth`/`FillOpacity` 及相关 `LineRenderer`/URP 材质代码），
+  只保留 HUD 无穷远投影；配置段从 `[Dome]` 改为 `[Overlay]`（`DrawOverlay`、`HudLinePixels`、`ShowTurretOutlines`、`ShowGrid`、`GridAzStep/ElStep`）。
+- **改变**面板定位：`Panel.PanelX/PanelY`（1080p 像素）→ `Panel.PanelCenterX/PanelCenterY`（0…1 屏幕比例，**以面板中心**为基准）。
+- **修复** `General.FollowGameHud` 在正常飞行时把整个叠加层隐藏：原来的判定包含了菜单 Canvas 状态，
+  而它在飞行中可能仍为 enabled；现在只看 `GameplayUI.GameIsPaused`、`DynamicMap.mapMaximized` 和 HUD Canvas 是否被关闭。
+- **修复**面板文字被截断（尤其中文）：面板宽高改为按测量到的文本自动计算，行高按字体实际行高，超宽行自动缩小字号。
+- **修复**自动语言检测：同时参考 `CultureInfo.CurrentUICulture`（`zh-CN`），避免 Unity 在启动早期把
+  `Application.systemLanguage` 报成非中文；日志会打印 `mode / systemLanguage / culture` 便于确认。
+- 诊断 dump 增加 `hud visibility:` 一行，打印 `paused/map/hudCanvas/menuCanvas` 便于排查。
+
+## 1.2.0
+
+- **新增**：把 `Turret.firingCones` 并入包线。按游戏自己的 `FiringConeChecker` 语义处理：
+  `exclusion=false` 只允许锥内、`exclusion=true` 挖掉禁区；锥面本身也画成边界弧。
+  栅格、二维图、轮廓、HUD 投影全部经过同一条件（机械包线 ∩ 锥体约束）。
+- **新增**：`General.FollowGameHud`（默认开）——暂停/设置界面、全屏地图、原生 HUD 关闭时，
+  二维面板与 HUD 投影一起隐藏（之前设置界面里仍然可见）。
+- **新增**：`General.PanelKey`（默认 `F6`）单独切换左下角二维面板，等价于改 `Panel.DrawPanel`。
+- 诊断 dump 增加每座炮塔的 `cones=` 数量与每个锥的角度/轴/禁区内标志。
+
+## 1.1.0
+
+- **修复**：HUD 二维图的俯仰轴被垂直镜像（`Texture2D.SetPixels32` 是自下而上写入，而面板数据是自上而下），
+  导致色带位置与"指向"标记对不上、看起来和实际可动范围不一致。
+- **新增**：`Dome.Mode`，默认 `Hud` —— 把包线按方向投影到无穷远，像 HUD 俯仰刻度线一样只跟随机头姿态，
+  没有位置视差；`World` 保留原来的机体周围穹顶，`Both` 同时显示。
+- **新增**：`Dome.HudLinePixels` 控制 HUD 投影线宽。
+- HUD 投影走屏幕空间 Canvas（自绘 mesh），因此不会出现在 MFD / 武器摄像头里，也不依赖渲染管线 shader。
+- 投影/裁剪数学抽到 `GimbalDisplay.Core.HudProjector` 并加入单元测试（轴对齐、45°、相机旋转、跨相机平面裁剪）。
+
+## 1.0.0
+
+- 首个版本：读取 `Turret.traverseRange` / `minElevation` / `maxElevation`，显示当前武器站（或全车）炮塔的
+  指向范围并集；世界空间线框穹顶 + 二维方位/俯仰图 + 目标是否在包线内；中英文界面；`F7` 开关、`F9` 诊断。

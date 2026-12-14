@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Compile-only validation project. It builds the exact plugin sources against the real
+    Unity 2021.3 assemblies plus small stubs for the Nuclear Option game types, so the code
+    can be checked on a machine without the game installed. It never ships.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <AssemblyName>GimbalDisplay.StubCheck</AssemblyName>
+    <RootNamespace>GimbalDisplay</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <NoWarn>CS0649;CS0169;CS0414;CS0067</NoWarn>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.BaseLib" Version="5.4.20" />
+    <PackageReference Include="HarmonyX" Version="2.7.0" />
+    <PackageReference Include="Unity3D.UnityEngine.UI" Version="2018.3.5.1" />
+    <PackageReference Include="UnityEngine.Modules" Version="2021.3.33" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\GimbalDisplay\*.cs" />
+    <Compile Include="..\..\src\GimbalDisplay.Core\*.cs" />
+    <Compile Include="GameStubs.cs" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,98 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <AssemblyName>GimbalDisplay</AssemblyName>
+    <RootNamespace>GimbalDisplay</RootNamespace>
+    <Version>1.3.0</Version>
+    <Description>Shows the pointing envelope (gimbal limits) of the turrets the player controls in Nuclear Option, and the union when several turrets are slaved together.</Description>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <DebugType>portable</DebugType>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <!--
+    Point GameDir at the Nuclear Option install (folder that contains NuclearOption.exe):
+      dotnet build -c Release -p:GameDir="D:\SteamLibrary\steamapps\common\Nuclear Option"
+    or set the NUCLEAR_OPTION_DIR environment variable, or run build.ps1 which auto-detects it.
+  -->
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == '' and '$(NUCLEAR_OPTION_DIR)' != ''">$(NUCLEAR_OPTION_DIR)</GameDir>
+    <GameManaged>$(GameDir)\NuclearOption_Data\Managed</GameManaged>
+    <BepInExCore>$(GameDir)\BepInEx\core</BepInExCore>
+  </PropertyGroup>
+
+  <Target Name="ValidateGameDir" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(GameDir)' == ''"
+           Text="GameDir is not set. Pass -p:GameDir=&quot;C:\Program Files (x86)\Steam\steamapps\common\Nuclear Option&quot; or set NUCLEAR_OPTION_DIR." />
+    <Error Condition="'$(GameDir)' != '' and !Exists('$(GameManaged)\Assembly-CSharp.dll')"
+           Text="Assembly-CSharp.dll not found under '$(GameManaged)'. Check that GameDir points at the Nuclear Option install folder." />
+    <Error Condition="'$(GameDir)' != '' and !Exists('$(BepInExCore)\BepInEx.dll')"
+           Text="BepInEx is not installed in '$(GameDir)'. Install BepInEx 5 (x64) and start the game once." />
+  </Target>
+
+  <!-- The shared math lives in its own project for tests; link the sources so the mod ships a single DLL. -->
+  <ItemGroup>
+    <Compile Include="..\GimbalDisplay.Core\*.cs" Link="Core\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(GameManaged)\Assembly-CSharp.dll')">
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(GameManaged)\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- Unit derives from Mirage.NetworkBehaviour, so the base type chain must resolve. -->
+    <Reference Include="Mirage">
+      <HintPath>$(GameManaged)\Mirage.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(GameManaged)\UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(GameManaged)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.IMGUIModule">
+      <HintPath>$(GameManaged)\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule">
+      <HintPath>$(GameManaged)\UnityEngine.TextRenderingModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UIModule">
+      <HintPath>$(GameManaged)\UnityEngine.UIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(GameManaged)\UnityEngine.UI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.InputLegacyModule">
+      <HintPath>$(GameManaged)\UnityEngine.InputLegacyModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BepInEx">
+      <HintPath>$(BepInExCore)\BepInEx.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(BepInExCore)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="Deploy" AfterTargets="Build" Condition="'$(Deploy)' == 'true'">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameDir)\BepInEx\plugins\GimbalDisplay" />
+    <Copy SourceFiles="$(TargetDir)$(AssemblyName).pdb" DestinationFolder="$(GameDir)\BepInEx\plugins\GimbalDisplay"
+          Condition="Exists('$(TargetDir)$(AssemblyName).pdb')" ContinueOnError="true" />
+  </Target>
+
+</Project>
