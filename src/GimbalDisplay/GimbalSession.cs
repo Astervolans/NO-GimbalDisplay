@@ -287,8 +287,7 @@ namespace GimbalDisplay
 
             _hud.SetGeometry(_geometry);
             _hud.SetStyle(config.ColorLine, config.HudLinePixels.Value,
-                config.ShowTurretOutlines.Value, BlendModeOf(config), config.Opacity.Value,
-                config.SoftEdges.Value);
+                config.ShowTurretOutlines.Value, config.Opacity.Value, config.SoftEdges.Value);
 
             _panel.SetModel(_coverage, _mask, _snapshots, _weaponName,
                 _envelopeMin, _envelopeMax, _envelopeFullAzimuth, config.Revision, config);
@@ -299,15 +298,6 @@ namespace GimbalDisplay
                                    + _mask.CoverageFraction.ToString("P1"));
             }
         }
-
-        private static int BlendModeOf(PluginConfig config)
-        {
-            string value = config.Blend.Value;
-            if (string.Equals(value, "Screen", StringComparison.OrdinalIgnoreCase)) return OverlayMaterial.BlendScreen;
-            if (string.Equals(value, "Additive", StringComparison.OrdinalIgnoreCase)) return OverlayMaterial.BlendAdditive;
-            return OverlayMaterial.BlendAlpha;
-        }
-
         public void Dispose()
         {
             _hud.Dispose();
@@ -315,4 +305,5 @@ namespace GimbalDisplay
         }
     }
 }
+
 

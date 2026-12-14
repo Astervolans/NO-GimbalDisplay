@@ -6,8 +6,8 @@
     <AssemblyName>GimbalDisplay</AssemblyName>
     <RootNamespace>GimbalDisplay</RootNamespace>
     <Version>0.0.1</Version>
-    <AssemblyVersion>0.0.1.7</AssemblyVersion>
-    <FileVersion>0.0.1.7</FileVersion>
+    <AssemblyVersion>0.0.1.8</AssemblyVersion>
+    <FileVersion>0.0.1.8</FileVersion>
     <Description>Shows the pointing envelope (gimbal limits) of the turrets the player controls in Nuclear Option, and the union when several turrets are slaved together.</Description>
     <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -68,6 +68,9 @@
     <Reference Include="UnityEngine.TextRenderingModule">
       <HintPath>$(GameManaged)\UnityEngine.TextRenderingModule.dll</HintPath>
       <Private>false</Private>
+    </Reference>    <Reference Include="UnityEngine.UI">
+      <HintPath>$(GameManaged)\UnityEngine.UI.dll</HintPath>
+      <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.UIModule">
       <HintPath>$(GameManaged)\UnityEngine.UIModule.dll</HintPath>
@@ -102,6 +105,8 @@
   </Target>
 
 </Project>
+
+
 
 
 

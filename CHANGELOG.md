@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.1 (build 8)
+
+- **回到 Overlay 画布**：游戏在座舱视角下用**第二台相机**（`cockpitCamRender`）渲染座舱，
+  所以 DrawMesh 到主相机的线条总会被它盖住；改为 ScreenSpaceOverlay 画布后，
+  线条在**所有相机之后**合成，座舱再也不能遮挡。
+- **不盖原生 HUD**：场景里原生 HUD 全是 ScreenSpaceOverlay 画布（`m_RenderMode = 0`，排序 0–20），
+  本模组的画布每帧取"活动 Overlay 画布的最小 sortingOrder − 1"（同 sortingLayer），
+  因此始终位于原生 HUD 之下。
+- **折角连续**：删除折角圆盘；每条折线改为共享顶点的斜接（miter）连续带，
+  内外边缘在折角处完全连续（斜接限制 2.5，避免尖角飞刺）。
+- **混合固定 Additive**（`One / One`），`Overlay.Blend` 选项移除；默认边框颜色改为 `0,1,0,1`。
+- `Overlay.Opacity` 在 Additive 下缩放 RGB；`Overlay.SoftEdges` 的 5 列渐变改为 RGB 渐变软边。
+- `Advanced.OverlayTest` 改为两个测试画布：线条在下、半透明红块在上，截图验证混合与排序。
+
 ## 0.0.1 (build 7)
 
 - **座舱遮挡修复**：材质改用游戏内置的 `Hidden/Internal-Colored`（`Debug.DrawLine` 用的 shader），

@@ -22,7 +22,7 @@ namespace GimbalDisplay
                                    + "  mode: " + config.Mode.Value
                                    + "  source: " + config.Source.Value
                                    + "  overlay: " + config.DrawOverlay.Value
-                                   + "  blend: " + config.Blend.Value
+                                   + "  blend: Additive"
                                    + "  opacity: " + config.Opacity.Value.ToString("0.##")
                                    + "  shader: " + OverlayMaterial.ShaderName);
                 builder.AppendLine("hud visibility: " + HudState());

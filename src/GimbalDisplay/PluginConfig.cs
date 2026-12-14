@@ -25,7 +25,6 @@ namespace GimbalDisplay
 
         public readonly ConfigEntry<bool> DrawOverlay;
         public readonly ConfigEntry<float> HudLinePixels;
-        public readonly ConfigEntry<string> Blend;
         public readonly ConfigEntry<float> Opacity;
         public readonly ConfigEntry<bool> SoftEdges;
         public readonly ConfigEntry<bool> ShowTurretOutlines;
@@ -96,11 +95,6 @@ namespace GimbalDisplay
             HudLinePixels = Bind(file, "Overlay", "HudLinePixels", 2.4f,
                 new ConfigDescription("Line thickness in pixels for the HUD (infinity) projection.",
                     new AcceptableValueRange<float>(0.5f, 8f)));
-            Blend = Bind(file, "Overlay", "Blend", "Alpha",
-                new ConfigDescription(
-                    "Compositing mode of the HUD lines (drawn in the render pipeline with the dedicated overlay shader). " +
-                    "Alpha: normal transparency. Screen: brightens like a HUD glow. Additive: adds light.",
-                    new AcceptableValueList<string>("Alpha", "Screen", "Additive")));
             Opacity = Bind(file, "Overlay", "Opacity", 1f,
                 new ConfigDescription("Additional opacity multiplier for the HUD lines (0 = invisible, 1 = colour alpha as configured).",
                     new AcceptableValueRange<float>(0f, 1f)));
@@ -129,7 +123,7 @@ namespace GimbalDisplay
             ShowTargets = Bind(file, "Panel", "ShowTargets", true,
                 "Mark the fire-control aim point (lead / ballistic solution) and whether it is inside the coverage.");
 
-            LineColor = Bind(file, "Colors", "LineColor", "0.36,1.00,0.48,0.95",
+            LineColor = Bind(file, "Colors", "LineColor", "0,1,0,1",
                 "Colour of the coverage lines: union silhouette, inset edge and per-turret outlines " +
                 "(r,g,b,a in 0..1 or #RRGGBBAA). Per-turret outlines use the same colour, dimmer.");
             GridColor = Bind(file, "Colors", "GridColor", "0.24,0.68,0.32,0.20",
@@ -183,12 +177,19 @@ namespace GimbalDisplay
         }
 
         /// <summary>
-        /// 0.0.1(5) merged UnionColor / TurretColor into LineColor. A customised UnionColor from an
-        /// older config is adopted once; the old blue default is simply replaced by the green one.
+        /// 0.0.1(5) merged UnionColor / TurretColor into LineColor; 0.0.1(8) changed the default to
+        /// pure green. A customised UnionColor from an older config is adopted once; old default
+        /// colours are replaced by the new default.
         /// </summary>
         private bool MigrateLegacyLineColor(ConfigFile file)
         {
-            if (!string.Equals(LineColor.Value, "0.36,1.00,0.48,0.95", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(LineColor.Value, "0.36,1.00,0.48,0.95", StringComparison.OrdinalIgnoreCase))
+            {
+                LineColor.Value = "0,1,0,1";
+                return true;
+            }
+
+            if (!string.Equals(LineColor.Value, "0,1,0,1", StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
@@ -211,9 +212,10 @@ namespace GimbalDisplay
             if (!match.Success) return false;
 
             string legacy = match.Groups[1].Value.Trim();
-            if (string.Equals(legacy, "0.42,0.92,0.98,0.95", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(legacy, "0.42,0.92,0.98,0.95", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(legacy, "0.36,1.00,0.48,0.95", StringComparison.OrdinalIgnoreCase))
             {
-                // Old blue default: keep the new green default.
+                // Old default colours: keep the new pure-green default.
                 return false;
             }
 
@@ -251,7 +253,7 @@ namespace GimbalDisplay
 
         public Color ColorLine
         {
-            get { return Colors.Parse(LineColor.Value, new Color(0.36f, 1f, 0.48f, 0.95f)); }
+            get { return Colors.Parse(LineColor.Value, new Color(0f, 1f, 0f, 1f)); }
         }
 
         /// <summary>Per-turret outlines use the line colour, dimmed.</summary>
@@ -260,6 +262,9 @@ namespace GimbalDisplay
             get
             {
                 Color line = ColorLine;
+                line.r *= 0.6f;
+                line.g *= 0.6f;
+                line.b *= 0.6f;
                 line.a *= 0.55f;
                 return line;
             }
@@ -340,5 +345,4 @@ namespace GimbalDisplay
         }
     }
 }
-
 

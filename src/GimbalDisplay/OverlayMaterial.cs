@@ -5,29 +5,17 @@ using UnityEngine.Rendering;
 namespace GimbalDisplay
 {
     /// <summary>
-    /// Material for the HUD overlay mesh.
+    /// Material for the HUD lines on the ScreenSpaceOverlay canvas.
     ///
-    /// The mesh is drawn with <see cref="Graphics.DrawMesh(Mesh, Matrix4x4, Material, int, Camera, int, MaterialPropertyBlock, bool, bool, bool)"/>
-    /// inside the render pipeline, using the built-in "Hidden/Internal-Colored" shader (the one
-    /// Debug.DrawLine uses). It exposes the state properties the overlay needs and was verified
-    /// in game through the DrawMesh path:
-    ///
-    /// - <c>_ZTest = Always</c> + <c>_ZWrite = Off</c>: cockpit structure / the airframe can never
-    ///   occlude the lines (the URP particle shader used before had no _ZTest, which caused the
-    ///   residual occlusion);
-    /// - <c>_SrcBlend/_DstBlend</c>: blend modes really change (Alpha / Screen / Additive measured
-    ///   at different brightness), unlike the URP particle shader;
-    /// - vertex colours are multiplied, so the line colours and soft-edge gradients live in the mesh.
+    /// The overlay canvas is composited after all cameras, so neither the game's separate cockpit
+    /// camera nor the airframe can occlude the lines. "Hidden/Internal-Colored" is used because it
+    /// honours the blend / depth state properties directly; it is configured for additive blending
+    /// (One / One). A UI/Default template is only used as a last-resort fallback (alpha, not additive).
     /// </summary>
     internal static class OverlayMaterial
     {
-        public const int BlendAlpha = 0;
-        public const int BlendScreen = 1;
-        public const int BlendAdditive = 2;
-
-        private static Shader _shader;
-        private static string _description = "<none>";
-        private static bool _probed;
+        private static Material _template;
+        private static string _shaderName = "<none>";
         private static float _nextProbe;
         private static bool _warned;
 
@@ -35,97 +23,97 @@ namespace GimbalDisplay
         {
             get
             {
-                Probe();
-                return _description;
+                EnsureTemplate();
+                return _shaderName;
             }
         }
 
-        public static Material Create(int blend)
+        public static Material Create()
         {
-            Probe();
-            if (_shader == null) return null;
+            EnsureTemplate();
+            if (_template == null) return null;
 
-            var material = new Material(_shader)
+            return new Material(_template)
             {
-                name = "GimbalDisplay.Overlay." + blend,
+                name = "GimbalDisplay.Overlay",
                 hideFlags = HideFlags.HideAndDontSave,
-                renderQueue = 3990,
             };
-
-            Configure(material, blend);
-            return material;
         }
 
-        private static void Configure(Material material, int blend)
+        private static void EnsureTemplate()
         {
-            switch (blend)
-            {
-                case BlendScreen:
-                    // 1 - (1-src)(1-dst): exact screen blend for a straight (non-premultiplied) source.
-                    SetFloat(material, "_SrcBlend", (float)BlendMode.OneMinusDstColor);
-                    SetFloat(material, "_DstBlend", (float)BlendMode.One);
-                    break;
-                case BlendAdditive:
-                    SetFloat(material, "_SrcBlend", (float)BlendMode.One);
-                    SetFloat(material, "_DstBlend", (float)BlendMode.One);
-                    break;
-                default:
-                    SetFloat(material, "_SrcBlend", (float)BlendMode.SrcAlpha);
-                    SetFloat(material, "_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-                    break;
-            }
-
-            SetFloat(material, "_ZWrite", 0f);
-            SetFloat(material, "_ZTest", (float)CompareFunction.Always);   // never occluded by the cockpit
-            SetFloat(material, "_Cull", (float)CullMode.Off);
-            SetColor(material, "_Color", Color.white);
-            material.SetOverrideTag("RenderType", "Transparent");
-        }
-
-        private static void Probe()
-        {
-            if (_probed) return;
+            if (_template != null) return;
             if (Time.realtimeSinceStartup < _nextProbe) return;
             _nextProbe = Time.realtimeSinceStartup + 5f;
 
-            Shader shader = Find("Hidden/Internal-Colored");
+            Shader shader = null;
+            try
+            {
+                shader = Shader.Find("Hidden/Internal-Colored");
+            }
+            catch (Exception)
+            {
+                shader = null;
+            }
+
             if (shader != null)
             {
-                _shader = shader;
-                _probed = true;
-                _description = "Hidden/Internal-Colored (ZTest Always, blend switchable)";
-                Plugin.Log.LogInfo("Overlay shader: " + _description);
+                var material = new Material(shader)
+                {
+                    name = "GimbalDisplay.OverlayTemplate",
+                    hideFlags = HideFlags.HideAndDontSave,
+                };
+
+                // Additive: One / One.
+                if (material.HasProperty("_SrcBlend")) material.SetFloat("_SrcBlend", (float)BlendMode.One);
+                if (material.HasProperty("_DstBlend")) material.SetFloat("_DstBlend", (float)BlendMode.One);
+                if (material.HasProperty("_ZWrite")) material.SetFloat("_ZWrite", 0f);
+                if (material.HasProperty("_ZTest")) material.SetFloat("_ZTest", (float)CompareFunction.Always);
+                if (material.HasProperty("_Cull")) material.SetFloat("_Cull", (float)CullMode.Off);
+                if (material.HasProperty("_Color")) material.SetColor("_Color", Color.white);
+
+                _template = material;
+                _shaderName = "Hidden/Internal-Colored (additive)";
+                Plugin.Log.LogInfo("Overlay shader: " + _shaderName);
+                return;
+            }
+
+            Shader ui = null;
+            try
+            {
+                ui = Shader.Find("UI/Default");
+            }
+            catch (Exception)
+            {
+                ui = null;
+            }
+
+            if (ui != null)
+            {
+                var material = new Material(ui)
+                {
+                    name = "GimbalDisplay.OverlayTemplate",
+                    hideFlags = HideFlags.HideAndDontSave,
+                };
+                if (material.HasProperty("_Color")) material.SetColor("_Color", Color.white);
+
+                _template = material;
+                _shaderName = "UI/Default (alpha fallback)";
+                if (!_warned)
+                {
+                    _warned = true;
+                    Plugin.Log.LogWarning("Hidden/Internal-Colored unavailable; additive blending may "
+                                          + "not be available, using " + _shaderName + ".");
+                }
+
                 return;
             }
 
             if (!_warned)
             {
                 _warned = true;
-                Plugin.Log.LogWarning("Hidden/Internal-Colored is unavailable; the HUD overlay will "
-                                      + "retry, and may not render above the cockpit.");
+                Plugin.Log.LogWarning("No overlay shader found yet; retrying.");
             }
-        }
-
-        private static Shader Find(string name)
-        {
-            try
-            {
-                return Shader.Find(name);
-            }
-            catch (Exception)
-            {
-                return null;
-            }
-        }
-
-        private static void SetFloat(Material material, string property, float value)
-        {
-            if (material.HasProperty(property)) material.SetFloat(property, value);
-        }
-
-        private static void SetColor(Material material, string property, Color value)
-        {
-            if (material.HasProperty(property)) material.SetColor(property, value);
         }
     }
 }

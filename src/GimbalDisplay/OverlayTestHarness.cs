@@ -1,21 +1,21 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace GimbalDisplay
 {
     /// <summary>
-    /// Diagnostic (Advanced.OverlayTest): draws a quad with the overlay material through
-    /// <see cref="Graphics.DrawMesh(Mesh, Matrix4x4, Material, int, Camera, int, MaterialPropertyBlock, bool, bool, bool)"/>
-    /// into a RenderTexture, once per blend mode, and logs the brightness. Also draws a control quad
-    /// with the URP particle shader to prove the drawing path itself works on this build.
+    /// Diagnostic (Advanced.OverlayTest): draws a green additive ribbon on an overlay canvas and puts
+    /// a translucent red "native HUD" rectangle on a canvas one sorting order higher. The screenshot
+    /// shows whether (1) the additive material renders on the canvas and (2) the higher-order canvas
+    /// stays on top of the overlay.
     /// </summary>
     internal sealed class OverlayTestHarness : MonoBehaviour
     {
         public static bool Running { get; private set; }
-
-        private const int TestLayer = 31;
 
         private string _directory;
 
@@ -38,77 +38,74 @@ namespace GimbalDisplay
                 yield return null;
             }
 
-            const int size = 64;
-            var target = new RenderTexture(size, size, 24, RenderTextureFormat.ARGB32);
-            target.Create();
-
-            var cameraObject = new GameObject("GimbalDisplay.TestCam");
-            cameraObject.hideFlags = HideFlags.HideAndDontSave;
-            var testCamera = cameraObject.AddComponent<Camera>();
-            testCamera.clearFlags = CameraClearFlags.SolidColor;
-            testCamera.backgroundColor = new Color(0.2f, 0.2f, 0.2f, 1f);
-            testCamera.cullingMask = 1 << TestLayer;
-            testCamera.targetTexture = target;
-            testCamera.orthographic = true;
-            testCamera.orthographicSize = 0.75f;
-            testCamera.nearClipPlane = 0.1f;
-            testCamera.farClipPlane = 10f;
-            testCamera.transform.position = new Vector3(0f, 0f, -2f);
-            testCamera.transform.rotation = Quaternion.identity;
-
-            var tint = new Color(0.36f, 1f, 0.48f, 0.5f);
-            Mesh quad = BuildQuad(tint);
-
-            string[] names = { "alpha", "screen", "additive", "control-urp" };
-            var materials = new Material[4];
-            for (int i = 0; i < 3; i++)
+            if (OverlayMaterial.ShaderName == "<none>")
             {
-                materials[i] = OverlayMaterial.Create(i);
+                Plugin.Log.LogWarning("Overlay test aborted: no usable shader.");
+                Finish();
+                yield break;
             }
 
-            materials[3] = CreateControlMaterial();
+            // Our overlay canvas: order 100.
+            var ours = new GameObject("GimbalDisplay.TestOverlay") { hideFlags = HideFlags.HideAndDontSave };
+            var canvas = ours.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 100;
+            Stretch(ours.GetComponent<RectTransform>());
 
-            for (int i = 0; i < materials.Length; i++)
-            {
-                if (materials[i] == null) continue;
-                // The real overlay carries its colour in vertex colours; keep _Color white so a
-                // visible tint proves the shader multiplies them.
-                if (materials[i].HasProperty("_Color")) materials[i].SetColor("_Color", Color.white);
+            var lines = new GameObject("Lines");
+            lines.transform.SetParent(ours.transform, false);
+            var linesRect = lines.AddComponent<RectTransform>();
+            Stretch(linesRect);
+            linesRect.pivot = Vector2.zero;
 
-                Graphics.SetRenderTarget(target);
-                GL.Clear(true, true, new Color(0.2f, 0.2f, 0.2f, 1f));
-                Graphics.SetRenderTarget(null);
+            var graphic = lines.AddComponent<OverlayGraphic>();
+            graphic.raycastTarget = false;
+            graphic.color = Color.white;
 
-                Graphics.DrawMesh(quad, Matrix4x4.identity, materials[i], TestLayer, testCamera, 0, null,
-                    false, false, false);
-                testCamera.Render();
+            Material material = OverlayMaterial.Create();
+            if (material != null) graphic.material = material;
 
-                float mean = ReadMean(target, size);
-                Save(target, size, Path.Combine(_directory, "overlay-test-" + names[i] + ".png"));
-                Plugin.Log.LogInfo("Overlay test: " + names[i]
-                                   + " mean " + mean.ToString("0.000")
-                                   + " (shader=" + materials[i].shader.name
-                                   + ", ZTest=" + ReadFloat(materials[i], "_ZTest")
-                                   + ", SrcBlend=" + ReadFloat(materials[i], "_SrcBlend")
-                                   + ", DstBlend=" + ReadFloat(materials[i], "_DstBlend") + ")");
+            BuildPattern(graphic);
+            graphic.Commit();
 
-                UnityEngine.Object.Destroy(materials[i]);
-                yield return null;
-            }
+            // "Native HUD" stand-in, one sorting order higher: a translucent red rectangle.
+            var hud = new GameObject("GimbalDisplay.TestHud") { hideFlags = HideFlags.HideAndDontSave };
+            var hudCanvas = hud.AddComponent<Canvas>();
+            hudCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            hudCanvas.sortingOrder = 101;
+            Stretch(hud.GetComponent<RectTransform>());
 
-            UnityEngine.Object.Destroy(quad);
-            testCamera.targetTexture = null;
-            UnityEngine.Object.Destroy(cameraObject);
-            target.Release();
-            UnityEngine.Object.Destroy(target);
+            var redObject = new GameObject("Red");
+            redObject.transform.SetParent(hud.transform, false);
+            var red = redObject.AddComponent<RawImage>();
+            red.texture = Texture2D.whiteTexture;
+            red.color = new Color(1f, 0f, 0f, 0.65f);
+            Stretch(red.GetComponent<RectTransform>());
+            red.GetComponent<RectTransform>().anchorMin = new Vector2(0.5f, 0.5f);
+            red.GetComponent<RectTransform>().anchorMax = new Vector2(0.5f, 0.5f);
+            red.GetComponent<RectTransform>().sizeDelta = new Vector2(900f, 220f);
+            red.GetComponent<RectTransform>().anchoredPosition = Vector2.zero;
+
+            yield return new WaitForSecondsRealtime(0.8f);
+
+            Plugin.Log.LogInfo("Overlay test: canvas order=" + canvas.sortingOrder
+                               + ", hud stand-in order=" + hudCanvas.sortingOrder
+                               + ", shader=" + (material != null ? material.shader.name : "<none>"));
+
+            Capture(Path.Combine(_directory, "overlay-test.png"));
+
+            Destroy(material);
+            Destroy(ours);
+            Destroy(hud);
             Finish();
         }
 
-        private static Material CreateControlMaterial()
+        private static void Stretch(RectTransform rect)
         {
-            Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
-            if (shader == null) return null;
-            return new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
         }
 
         private void Finish()
@@ -117,58 +114,58 @@ namespace GimbalDisplay
             Destroy(gameObject);
         }
 
-        private static Mesh BuildQuad(Color tint)
+        private static void BuildPattern(OverlayGraphic graphic)
         {
-            var mesh = new Mesh { name = "GimbalDisplay.TestQuad", hideFlags = HideFlags.HideAndDontSave };
-            mesh.SetVertices(new[]
+            graphic.Clear();
+
+            float width = Screen.width;
+            float height = Screen.height;
+            var center = new Vector2(width * 0.5f, height * 0.5f);
+            float radius = Mathf.Min(width, height) * 0.24f;
+            var color = new Color32(0, 255, 0, 255);
+
+            // Circle (rounded outline).
+            var circle = new List<Vector2>(180);
+            const int steps = 180;
+            for (int i = 0; i < steps; i++)
             {
-                new Vector3(-0.5f, -0.5f, 0f),
-                new Vector3(0.5f, -0.5f, 0f),
-                new Vector3(0.5f, 0.5f, 0f),
-                new Vector3(-0.5f, 0.5f, 0f),
-            });
-            var color = (Color32)tint;
-            mesh.SetColors(new[] { color, color, color, color });
-            mesh.SetTriangles(new[] { 0, 1, 2, 0, 2, 3 }, 0);
-            mesh.RecalculateBounds();
-            return mesh;
-        }
-
-        private static float ReadFloat(Material material, string property)
-        {
-            return material != null && material.HasProperty(property) ? material.GetFloat(property) : float.NaN;
-        }
-
-        private static Texture2D ReadTexture(RenderTexture target, int size)
-        {
-            RenderTexture previous = RenderTexture.active;
-            RenderTexture.active = target;
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            texture.ReadPixels(new Rect(0, 0, size, size), 0, 0);
-            texture.Apply(false);
-            RenderTexture.active = previous;
-            return texture;
-        }
-
-        private static float ReadMean(RenderTexture target, int size)
-        {
-            Texture2D texture = ReadTexture(target, size);
-            Color32[] pixels = texture.GetPixels32();
-            double total = 0;
-            for (int i = 0; i < pixels.Length; i++)
-            {
-                total += (pixels[i].r + pixels[i].g + pixels[i].b) / (3.0 * 255.0);
+                float angle = i * Mathf.PI * 2f / steps;
+                circle.Add(center + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius);
             }
 
-            UnityEngine.Object.Destroy(texture);
-            return (float)(total / pixels.Length);
+            HudRibbon.Add(circle, true, color, 2f, true, graphic.Vertices, graphic.Colors, graphic.Triangles);
+
+            // Sharp-cornered square, offset left/up.
+            var square = new List<Vector2>
+            {
+                center + new Vector2(-radius * 0.75f, radius * 0.35f),
+                center + new Vector2(-radius * 0.15f, radius * 0.35f),
+                center + new Vector2(-radius * 0.15f, radius * 0.85f),
+                center + new Vector2(-radius * 0.75f, radius * 0.85f),
+            };
+            HudRibbon.Add(square, true, color, 2f, true, graphic.Vertices, graphic.Colors, graphic.Triangles);
+
+            // Straight run.
+            var line = new List<Vector2>
+            {
+                center + new Vector2(-radius * 1.3f, -radius * 0.7f),
+                center + new Vector2(radius * 1.3f, -radius * 0.7f),
+            };
+            HudRibbon.Add(line, false, color, 2f, true, graphic.Vertices, graphic.Colors, graphic.Triangles);
         }
 
-        private static void Save(RenderTexture target, int size, string path)
+        /// <summary>Capture the backbuffer and encode it ourselves so the diagnostic always writes a file.</summary>
+        private static void Capture(string path)
         {
             try
             {
-                Texture2D texture = ReadTexture(target, size);
+                Texture2D texture = ScreenCapture.CaptureScreenshotAsTexture();
+                if (texture == null)
+                {
+                    Plugin.Log.LogWarning("Overlay test: capture returned no texture.");
+                    return;
+                }
+
                 byte[] png = ImageConversion.EncodeToPNG(texture);
                 UnityEngine.Object.Destroy(texture);
 
@@ -179,11 +176,13 @@ namespace GimbalDisplay
                 }
 
                 File.WriteAllBytes(path, png);
+                Plugin.Log.LogInfo("Overlay test screenshot: " + path + " (" + png.Length + " bytes)");
             }
             catch (Exception exception)
             {
-                Plugin.Log.LogWarning("Overlay test save failed: " + exception);
+                Plugin.Log.LogWarning("Overlay test capture failed: " + exception);
             }
         }
     }
 }
+

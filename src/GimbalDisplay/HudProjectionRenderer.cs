@@ -2,61 +2,53 @@ using System;
 using System.Collections.Generic;
 using GimbalDisplay.Core;
 using UnityEngine;
-using UnityEngine.Rendering;
+using UnityEngine.UI;
 
 namespace GimbalDisplay
 {
     /// <summary>
     /// Draws the coverage envelope as a HUD overlay "at infinity".
     ///
-    /// Geometry is submitted with <see cref="Graphics.DrawMesh(Mesh, Matrix4x4, Material, int, Camera, int, MaterialPropertyBlock, bool, bool, bool)"/>
-    /// for the player's camera only, which gives the required ordering:
-    /// - it renders in the camera's transparent pass (queue 3990) with depth testing off, so cockpit
-    ///   structure / the airframe never occlude it,
-    /// - the game's own HUD is a ScreenSpaceOverlay canvas that is composited after the pipeline, so
-    ///   the native HUD stays on top of this overlay,
-    /// - MFD / weapon cameras never receive the mesh.
+    /// The lines are a ScreenSpaceOverlay canvas (a custom <see cref="OverlayGraphic"/>), opened
+    /// lazily when the HUD is first shown. Being a canvas, the lines are composited after every
+    /// camera - including the game's separate cockpit camera - so neither the cockpit nor the
+    /// airframe can occlude them. The canvas is sorted just below the lowest active overlay canvas
+    /// (the game's own HUD), so the native HUD stays on top and the 2D panel (IMGUI) is unaffected.
     ///
-    /// Lines are built as multi-column vertex gradients (soft edges) with a small disc at every joint
-    /// so corners stay closed; the blend mode is baked into a material per mode, which is what makes
-    /// Screen / Additive work here (GUI canvases ignore runtime blend states).
+    /// Geometry is projected with the camera's rotation only (no position), so the envelope does not
+    /// move with the airframe; lines are continuous mitred ribbons (see <see cref="HudRibbon"/>).
     /// </summary>
     internal sealed class HudProjectionRenderer : IDisposable
     {
-        private static readonly float[] SoftProfile = { 0f, 0.45f, 1f, 0.45f, 0f };
-        private static readonly float[] HardProfile = { 1f, 1f };
-        private const int JointSegments = 12;
-
         private readonly HudProjector _projector = new HudProjector();
         private CoverageGeometry _geometry;
 
-        private Mesh _mesh;
+        private GameObject _root;
+        private Canvas _canvas;
+        private OverlayGraphic _graphic;
         private Material _material;
-        
-        private Color _lineColor = new Color(0.36f, 1f, 0.48f, 0.95f);
+
+        private Color _lineColor = new Color(0f, 1f, 0f, 1f);
         private float _linePixels = 2.4f;
         private bool _showTurretOutlines = true;
-        private int _blend = OverlayMaterial.BlendAlpha;
-        private int _materialBlend = int.MinValue;
         private float _opacity = 1f;
         private bool _softEdges = true;
-
-        private readonly List<Vector3> _vertices = new List<Vector3>(16384);
-        private readonly List<Color32> _colors = new List<Color32>(16384);
-        private readonly List<int> _triangles = new List<int>(24576);
-        private readonly List<Vector3> _projected = new List<Vector3>(4096);
 
         private bool _dirty = true;
         private bool _resourcesReady;
         private bool _warned;
+        private float _nextOrderRefresh;
 
         private Quaternion _lastHullRotation;
         private Quaternion _lastCameraRotation;
         private float _lastTanHalf = -1f;
         private float _lastAspect = -1f;
-        private float _lastDistance = -1f;
         private int _lastWidth = -1;
         private int _lastHeight = -1;
+
+        private readonly List<Vector2> _points = new List<Vector2>(2048);
+        private readonly List<Vector2> _link = new List<Vector2>(2);
+        private bool[] _valid = new bool[0];
 
         public bool Visible { get; private set; }
 
@@ -71,16 +63,8 @@ namespace GimbalDisplay
             _dirty = true;
         }
 
-        public void SetStyle(Color line, float linePixels, bool showTurretOutlines, int blend,
-            float opacity, bool softEdges)
+        public void SetStyle(Color line, float linePixels, bool showTurretOutlines, float opacity, bool softEdges)
         {
-            if (_blend != blend)
-            {
-                _blend = blend;
-                _dirty = true;
-                RecreateMaterial();
-            }
-
             _lineColor = line;
             _linePixels = Mathf.Clamp(linePixels, 0.5f, 8f);
             _showTurretOutlines = showTurretOutlines;
@@ -92,10 +76,22 @@ namespace GimbalDisplay
         public void SetVisible(bool visible)
         {
             Visible = visible;
-            if (visible) EnsureResources();
+
+            if (!visible)
+            {
+                if (_root != null && _root.activeSelf) _root.SetActive(false);
+                return;
+            }
+
+            EnsureResources();
+            if (!_resourcesReady) return;
+
+            AdoptGameOrder();
+            if (_root != null && !_root.activeSelf) _root.SetActive(true);
+            _dirty = true;
         }
 
-        /// <summary>Projects and submits the overlay. Must run every frame while visible.</summary>
+        /// <summary>Projects and rebuilds the overlay. Runs every frame while visible.</summary>
         public void Refresh(Transform hull, Camera camera)
         {
             if (!Visible || _geometry == null || hull == null || camera == null) return;
@@ -111,26 +107,25 @@ namespace GimbalDisplay
             float aspect = camera.aspect;
             if (tanHalf < 1e-4f || aspect < 1e-4f) return;
 
-            // Just past the near plane so nothing in the world can be in front of it even when the
-            // shader has no _ZTest property.
-            float distance = Mathf.Max(camera.nearClipPlane, 0.02f) + 0.1f;
+            if (Time.unscaledTime >= _nextOrderRefresh)
+            {
+                _nextOrderRefresh = Time.unscaledTime + 1f;
+                AdoptGameOrder();
+            }
 
             Quaternion hullRotation = hull.rotation;
             Quaternion cameraRotation = camera.transform.rotation;
 
             if (!_dirty
                 && width == _lastWidth && height == _lastHeight
-                && Mathf.Approximately(distance, _lastDistance)
                 && Mathf.Approximately(tanHalf, _lastTanHalf) && Mathf.Approximately(aspect, _lastAspect)
                 && hullRotation == _lastHullRotation && cameraRotation == _lastCameraRotation)
             {
-                Submit(camera, cameraRotation);
                 return;
             }
 
             _lastWidth = width;
             _lastHeight = height;
-            _lastDistance = distance;
             _lastTanHalf = tanHalf;
             _lastAspect = aspect;
             _lastHullRotation = hullRotation;
@@ -146,210 +141,108 @@ namespace GimbalDisplay
                 ToCore(cameraRotation * Vector3.up),
                 ToCore(cameraRotation * Vector3.forward));
 
-            BuildMesh(distance, tanHalf, aspect, width, height);
-            Submit(camera, cameraRotation);
-        }
+            _graphic.Clear();
 
-        private void Submit(Camera camera, Quaternion cameraRotation)
-        {
-            if (_mesh == null || _material == null) return;
-            if (_mesh.vertexCount == 0) return;
-
-            Matrix4x4 matrix = Matrix4x4.TRS(camera.transform.position, cameraRotation, Vector3.one);
-            Graphics.DrawMesh(_mesh, matrix, _material, 0, camera, 0, null, false, false, false);
-        }
-
-        private void BuildMesh(float distance, float tanHalf, float aspect, int screenWidth, int screenHeight)
-        {
-            _vertices.Clear();
-            _colors.Clear();
-            _triangles.Clear();
-
-            float unitsPerPixel = (2f * distance * tanHalf) / screenHeight;
-            float[] profile = _softEdges ? SoftProfile : HardProfile;
-
-            Append(_geometry.Union, BuildColor(_lineColor), _linePixels * unitsPerPixel,
-                profile, distance, tanHalf, aspect, screenWidth, screenHeight);
-            Append(_geometry.UnionInner, BuildColor(_lineColor) * 0.85f,
-                Mathf.Max(0.8f, _linePixels * 0.4f) * unitsPerPixel,
-                profile, distance, tanHalf, aspect, screenWidth, screenHeight);
+            Append(_geometry.Union, BuildColor(_lineColor), _linePixels * 0.5f, hullRotation);
+            Append(_geometry.UnionInner, BuildColor(_lineColor * 0.85f),
+                Mathf.Max(0.8f, _linePixels * 0.4f) * 0.5f, hullRotation);
 
             if (_showTurretOutlines)
             {
                 Color turret = _lineColor;
+                turret.r *= 0.6f;
+                turret.g *= 0.6f;
+                turret.b *= 0.6f;
                 turret.a *= 0.55f;
                 Append(_geometry.TurretOutlines, BuildColor(turret),
-                    Mathf.Max(0.6f, _linePixels * 0.45f) * unitsPerPixel,
-                    profile, distance, tanHalf, aspect, screenWidth, screenHeight);
+                    Mathf.Max(0.6f, _linePixels * 0.45f) * 0.5f, hullRotation);
             }
 
-            _mesh.Clear();
-            if (_vertices.Count > 0)
-            {
-                _mesh.indexFormat = IndexFormat.UInt32;
-                _mesh.SetVertices(_vertices);
-                _mesh.SetColors(_colors);
-                _mesh.SetTriangles(_triangles, 0);
-            }
-
-            _mesh.bounds = new Bounds(new Vector3(0f, 0f, distance), new Vector3(1e5f, 1e5f, 1f));
+            _graphic.Commit();
         }
 
-        private void Append(List<Polyline> polylines, Color32 color, float width,
-            float[] profile, float distance, float tanHalf, float aspect, int screenWidth, int screenHeight)
+        private void Append(List<Polyline> polylines, Color32 color, float halfWidth, Quaternion hullRotation)
         {
+            if (halfWidth <= 0f) return;
+
             for (int i = 0; i < polylines.Count; i++)
             {
                 Polyline polyline = polylines[i];
                 int count = polyline.Points.Count;
                 if (count < 2) continue;
 
-                _projected.Clear();
+                if (_valid.Length < count) _valid = new bool[count];
+                else Array.Clear(_valid, 0, count);
+
+                bool closed = count >= 3
+                              && (polyline.Points[0] - polyline.Points[count - 1]).SqrLength < 1e-6f;
+
+                int runStart = -1;
+                bool allValid = true;
                 for (int p = 0; p < count; p++)
                 {
-                    Vec3 direction = ToCore(_lastHullRotation * ToVector(polyline.Points[p]));
-                    bool ok = _projector.ProjectSegment(direction, direction, out Vec2 point, out _);
-                    _projected.Add(ok
-                        ? ToPlane(point, distance, tanHalf, aspect, screenWidth, screenHeight)
-                        : new Vector3(float.NaN, float.NaN, 0f));
+                    Vec3 direction = ToCore(hullRotation * ToVector(polyline.Points[p]));
+                    bool ok = _projector.ProjectSegment(direction, direction, out Vec2 screen, out _);
+                    _valid[p] = ok;
+                    if (!ok) allValid = false;
+
+                    if (ok)
+                    {
+                        if (runStart < 0)
+                        {
+                            _points.Clear();
+                            runStart = p;
+                        }
+
+                        _points.Add(new Vector2(screen.X, screen.Y));
+                    }
+                    else if (runStart >= 0)
+                    {
+                        FlushRun(false, halfWidth, color);
+                        runStart = -1;
+                    }
                 }
 
+                if (runStart >= 0)
+                {
+                    FlushRun(closed && allValid, halfWidth, color);
+                }
+
+                // Segments that cross the near plane: draw their clipped part as a short run so the
+                // lines still reach the screen edge.
                 for (int p = 1; p < count; p++)
                 {
-                    Vector3 a = _projected[p - 1];
-                    Vector3 b = _projected[p];
-                    if (float.IsNaN(a.x) || float.IsNaN(b.x)) continue;
-                    AddStrip(a, b, color, width, profile);
-                }
+                    if (_valid[p] == _valid[p - 1]) continue;
 
-                // Joint discs close the wedge left at corners; smooth curves only need the ends.
-                for (int p = 0; p < count; p++)
-                {
-                    Vector3 point = _projected[p];
-                    if (float.IsNaN(point.x)) continue;
-                    if (p != 0 && p != count - 1 && !IsSharpCorner(_projected, p)) continue;
-                    AddJoint(point, color, width);
+                    Vec3 a = ToCore(hullRotation * ToVector(polyline.Points[p - 1]));
+                    Vec3 b = ToCore(hullRotation * ToVector(polyline.Points[p]));
+                    if (!_projector.ProjectSegment(a, b, out Vec2 start, out Vec2 end)) continue;
+
+                    _link.Clear();
+                    _link.Add(new Vector2(start.X, start.Y));
+                    _link.Add(new Vector2(end.X, end.Y));
+                    HudRibbon.Add(_link, false, color, halfWidth, _softEdges,
+                        _graphic.Vertices, _graphic.Colors, _graphic.Triangles);
                 }
             }
         }
 
-        private static bool IsSharpCorner(List<Vector3> points, int index)
+        private void FlushRun(bool closed, float halfWidth, Color32 color)
         {
-            Vector3 previous = points[index - 1];
-            Vector3 current = points[index];
-            Vector3 next = points[index + 1];
-            if (float.IsNaN(previous.x) || float.IsNaN(next.x)) return true;
-
-            Vector3 a = current - previous;
-            Vector3 b = next - current;
-            float lengthA = new Vector2(a.x, a.y).magnitude;
-            float lengthB = new Vector2(b.x, b.y).magnitude;
-            if (lengthA < 1e-4f || lengthB < 1e-4f) return true;
-
-            float dot = (a.x * b.x + a.y * b.y) / (lengthA * lengthB);
-            dot = Mathf.Clamp(dot, -1f, 1f);
-            return Mathf.Acos(dot) > 6f * Mathf.Deg2Rad;
+            if (_points.Count < 2) return;
+            HudRibbon.Add(_points, closed, color, halfWidth, _softEdges,
+                _graphic.Vertices, _graphic.Colors, _graphic.Triangles);
         }
 
-        private void AddStrip(Vector3 a, Vector3 b, Color32 color, float width, float[] profile)
-        {
-            Vector3 delta = b - a;
-            float length = new Vector2(delta.x, delta.y).magnitude;
-            if (length < 1e-4f || width < 1e-6f) return;
-
-            var normal = new Vector3(-delta.y / length, delta.x / length, 0f) * (width * 0.5f);
-            int columns = profile.Length;
-            int startIndex = _vertices.Count;
-
-            for (int end = 0; end < 2; end++)
-            {
-                Vector3 point = end == 0 ? a : b;
-                for (int c = 0; c < columns; c++)
-                {
-                    float across = (float)c / (columns - 1) - 0.5f;
-                    _vertices.Add(point + normal * (across * 2f));
-                    _colors.Add(Scale(color, profile[c]));
-                }
-            }
-
-            for (int c = 0; c + 1 < columns; c++)
-            {
-                int near0 = startIndex + c;
-                int near1 = startIndex + c + 1;
-                int far0 = startIndex + columns + c;
-                int far1 = startIndex + columns + c + 1;
-                _triangles.Add(near0);
-                _triangles.Add(far0);
-                _triangles.Add(near1);
-                _triangles.Add(near1);
-                _triangles.Add(far0);
-                _triangles.Add(far1);
-            }
-        }
-
-        private void AddJoint(Vector3 centre, Color32 color, float width)
-        {
-            float radius = width * 0.5f;
-            if (radius < 1e-6f) return;
-
-            int centreIndex = _vertices.Count;
-            _vertices.Add(centre);
-            _colors.Add(color);
-
-            int innerStart = _vertices.Count;
-            for (int i = 0; i < JointSegments; i++)
-            {
-                float angle = i * Mathf.PI * 2f / JointSegments;
-                _vertices.Add(centre + new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * radius);
-                _colors.Add(Scale(color, 0.85f));
-            }
-
-            int outerStart = _vertices.Count;
-            for (int i = 0; i < JointSegments; i++)
-            {
-                float angle = i * Mathf.PI * 2f / JointSegments;
-                _vertices.Add(centre + new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * (radius * 1.45f));
-                _colors.Add(Scale(color, 0f));
-            }
-
-            for (int i = 0; i < JointSegments; i++)
-            {
-                int next = (i + 1) % JointSegments;
-                _triangles.Add(centreIndex);
-                _triangles.Add(innerStart + i);
-                _triangles.Add(innerStart + next);
-
-                _triangles.Add(innerStart + i);
-                _triangles.Add(outerStart + i);
-                _triangles.Add(innerStart + next);
-                _triangles.Add(innerStart + next);
-                _triangles.Add(outerStart + i);
-                _triangles.Add(outerStart + next);
-            }
-        }
-
-        /// <summary>Applies the opacity multiplier to the alpha channel.</summary>
-        private Color BuildColor(Color color)
+        /// <summary>Additive blending: opacity dims the light, alpha does not matter.</summary>
+        private Color32 BuildColor(Color color)
         {
             float opacity = Mathf.Clamp01(_opacity);
-            var result = new Color(color.r, color.g, color.b, Mathf.Clamp01(color.a * opacity));
-            if (_blend != OverlayMaterial.BlendAlpha)
-            {
-                result.r *= opacity;
-                result.g *= opacity;
-                result.b *= opacity;
-            }
-
-            return result;
-        }
-
-        private static Color32 Scale(Color32 color, float scale)
-        {
             return new Color32(
-                (byte)(color.r * scale),
-                (byte)(color.g * scale),
-                (byte)(color.b * scale),
-                (byte)(color.a * scale));
+                (byte)(Mathf.Clamp01(color.r * opacity) * 255f),
+                (byte)(Mathf.Clamp01(color.g * opacity) * 255f),
+                (byte)(Mathf.Clamp01(color.b * opacity) * 255f),
+                (byte)(Mathf.Clamp01(color.a) * 255f));
         }
 
         private void EnsureResources()
@@ -360,93 +253,113 @@ namespace GimbalDisplay
                 if (!_warned)
                 {
                     _warned = true;
-                    Plugin.Log.LogWarning("HUD overlay disabled: no usable shader.");
+                    Plugin.Log.LogWarning("HUD overlay disabled: no usable overlay shader.");
                 }
 
                 return;
             }
 
-            _mesh = new Mesh { name = "GimbalDisplay.Overlay", hideFlags = HideFlags.HideAndDontSave };
-            _mesh.indexFormat = IndexFormat.UInt32;
-            _mesh.MarkDynamic();
+            _root = new GameObject("GimbalDisplay.HudProjection");
+            _root.hideFlags = HideFlags.HideAndDontSave;
 
-            RecreateMaterial();
-            _resourcesReady = _mesh != null && _material != null;
+            _canvas = _root.AddComponent<Canvas>();
+            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            _canvas.sortingOrder = 32000;
 
-            if (_resourcesReady)
+            var rootRect = _root.GetComponent<RectTransform>();
+            rootRect.anchorMin = Vector2.zero;
+            rootRect.anchorMax = Vector2.one;
+            rootRect.offsetMin = Vector2.zero;
+            rootRect.offsetMax = Vector2.zero;
+
+            var linesObject = new GameObject("Lines");
+            linesObject.hideFlags = HideFlags.HideAndDontSave;
+            linesObject.transform.SetParent(_root.transform, false);
+
+            var linesRect = linesObject.AddComponent<RectTransform>();
+            linesRect.anchorMin = Vector2.zero;
+            linesRect.anchorMax = Vector2.one;
+            linesRect.offsetMin = Vector2.zero;
+            linesRect.offsetMax = Vector2.zero;
+            linesRect.pivot = Vector2.zero;
+
+            _graphic = linesObject.AddComponent<OverlayGraphic>();
+            _graphic.raycastTarget = false;
+            _graphic.color = Color.white;
+
+            _material = OverlayMaterial.Create();
+            if (_material != null) _graphic.material = _material;
+
+            _root.SetActive(false);
+            Visible = false;
+            _resourcesReady = _graphic != null && _material != null;
+
+            if (!_resourcesReady)
             {
-                int vertices = SelfTest();
-                Plugin.Log.LogInfo("HUD overlay ready (shader: " + OverlayMaterial.ShaderName
-                                   + ", blend: " + BlendName(_blend)
-                                   + ", soft edges: " + (_softEdges ? "on" : "off")
-                                   + ", self-test vertices: " + vertices + ")");
+                Plugin.Log.LogWarning("HUD overlay could not be created.");
+                return;
             }
+
+            int vertices = SelfTest();
+            Plugin.Log.LogInfo("HUD overlay ready (shader: " + OverlayMaterial.ShaderName
+                               + ", blend: Additive, soft edges: " + (_softEdges ? "on" : "off")
+                               + ", self-test vertices: " + vertices + ")");
         }
 
-        private static string BlendName(int blend)
+        /// <summary>
+        /// The canvas sort order: just below the lowest active ScreenSpaceOverlay canvas on the HUD's
+        /// sorting layer, so every game HUD canvas (and the 2D panel, which is IMGUI) stays on top.
+        /// </summary>
+        private void AdoptGameOrder()
         {
-            if (blend == OverlayMaterial.BlendScreen) return "Screen";
-            if (blend == OverlayMaterial.BlendAdditive) return "Additive";
-            return "Alpha";
-        }
+            if (_canvas == null) return;
 
-        private void RecreateMaterial()
-        {
-            if (_mesh == null && !_resourcesReady) return;
+            Canvas hud = GameLink.HudCanvas;
+            if (hud == null) hud = GameLink.FlightHudCanvas;
 
-            Material previous = _material;
-            Material material = OverlayMaterial.Create(_blend);
-            if (material == null) return;
+            int layer = _canvas.sortingLayerID;
+            if (hud != null) layer = hud.sortingLayerID;
+            if (_canvas.sortingLayerID != layer) _canvas.sortingLayerID = layer;
 
-            _material = material;
-            _materialBlend = _blend;
-            if (previous != null && previous != material) UnityEngine.Object.Destroy(previous);
+            int minimum = int.MaxValue;
+            Canvas[] canvases = Resources.FindObjectsOfTypeAll<Canvas>();
+            for (int i = 0; i < canvases.Length; i++)
+            {
+                Canvas candidate = canvases[i];
+                if (candidate == null || candidate == _canvas) continue;
+                if (!candidate.gameObject.activeInHierarchy) continue;
+                if (candidate.renderMode != RenderMode.ScreenSpaceOverlay) continue;
+                if (candidate.sortingLayerID != layer) continue;
+                if (candidate.sortingOrder < minimum) minimum = candidate.sortingOrder;
+            }
+
+            int target;
+            if (minimum != int.MaxValue) target = minimum - 1;
+            else if (hud != null) target = hud.sortingOrder - 1;
+            else target = 32000;
+            if (target == int.MinValue) target = int.MinValue + 1;
+
+            if (_canvas.sortingOrder != target)
+            {
+                _canvas.sortingOrder = target;
+                Plugin.Log.LogInfo("HUD overlay sorting: layer=" + layer + ", order=" + target
+                                   + (minimum != int.MaxValue ? " (below " + minimum + ")" : " (no other overlay canvas)"));
+            }
         }
 
         private int SelfTest()
         {
-            _vertices.Clear();
-            _colors.Clear();
-            _triangles.Clear();
-
-            var polylines = new List<Polyline> { new Polyline(2) };
-            polylines[0].Add(new Vec3(-0.3f, 0.1f, 1f));
-            polylines[0].Add(new Vec3(0.2f, -0.1f, 1f));
-
-            _projector.Width = 1920f;
-            _projector.Height = 1080f;
-            _projector.TanHalfFov = 0.6f;
-            _projector.Aspect = 16f / 9f;
-            _projector.SetCameraBasis(Vec3.Right, Vec3.Up, Vec3.Forward);
-
-            Quaternion saved = _lastHullRotation;
-            _lastHullRotation = Quaternion.identity;
-            try
+            var vertices = new List<Vector3>(32);
+            var colors = new List<Color32>(32);
+            var triangles = new List<int>(48);
+            var points = new List<Vector2>
             {
-                Append(polylines, new Color32(255, 255, 255, 255), 2f,
-                    _softEdges ? SoftProfile : HardProfile, 0.5f, 0.6f, 16f / 9f, 1920, 1080);
-
-                _mesh.Clear();
-                _mesh.SetVertices(_vertices);
-                _mesh.SetColors(_colors);
-                _mesh.SetTriangles(_triangles, 0);
-                return _mesh.vertexCount;
-            }
-            finally
-            {
-                _lastHullRotation = saved;
-                _mesh.Clear();
-            }
-        }
-        private static Vector3 ToPlane(Vec2 screen, float distance, float tanHalf, float aspect,
-            int screenWidth, int screenHeight)
-        {
-            float nx = screen.X / screenWidth * 2f - 1f;
-            float ny = screen.Y / screenHeight * 2f - 1f;
-            return new Vector3(
-                nx * distance * tanHalf * aspect,
-                ny * distance * tanHalf,
-                distance);
+                new Vector2(10f, 10f),
+                new Vector2(120f, 40f),
+                new Vector2(60f, 130f),
+            };
+            HudRibbon.Add(points, false, new Color32(255, 255, 255, 255), 2f, _softEdges, vertices, colors, triangles);
+            return vertices.Count;
         }
 
         private static Vec3 ToCore(Vector3 value)
@@ -461,10 +374,12 @@ namespace GimbalDisplay
 
         public void Dispose()
         {
-            if (_mesh != null) UnityEngine.Object.Destroy(_mesh);
+            if (_root != null) UnityEngine.Object.Destroy(_root);
             if (_material != null) UnityEngine.Object.Destroy(_material);
 
-            _mesh = null;
+            _root = null;
+            _canvas = null;
+            _graphic = null;
             _material = null;
             _geometry = null;
             _resourcesReady = false;

@@ -23,12 +23,13 @@
   或禁止打进某个锥内——游戏在移动炮塔前会先用它钳制瞄准向量），以载具机体坐标系绘制：
   - **HUD 无穷远投影**：包线按"方向"投影到屏幕，像游戏自带的俯仰刻度线一样只跟随机头姿态、
     不随位置产生视差；线路只提交给玩家相机，因此不会出现在 MFD / 武器摄像头画面里；
-  - **绘制顺序**：用 `Graphics.DrawMesh` 只提交给主相机，走渲染管线（透明队列），因此位于
-    **原生 HUD 之下**（原生 HUD 是后合成的 Overlay 画布）、**座舱结构之上**（近平面放置 + 深度测试关），
+  - **绘制顺序**：线条画在 ScreenSpaceOverlay 画布上（`sortingOrder` 取"所有活动 Overlay 画布的最低值 − 1"），
+    因此在 **3D 场景/座舱之上**（游戏用第二台座舱相机渲染座舱，DrawMesh 会被它盖住）、
+    同时 **在所有原生 HUD 画布之下**，不会挡住仪表；顶点按相机姿态投影、无视差，
     也不会出现在 MFD / 武器摄像头里；
-  - **软边抗锯齿 + 补角**：每条线按 5 段顶点渐变把两缘淡出（`Overlay.SoftEdges`），
-    折角/端点再补一个径向渐变的圆盘关节，转角处不再缺口；`Overlay.Opacity` 控制透明度；
-    `Overlay.Blend` 可在 `Alpha` / `Screen`（滤色发光）/ `Additive`（叠加）之间热切换；
+  - **连续线条**：每条折线是一条共享顶点的斜接（miter）带，内外边缘在折角处连成一体，
+    不再使用折角圆盘；5 列顶点渐变（`Overlay.SoftEdges`）做软边，**固定 Additive 混合**，
+    `Overlay.Opacity` 控制亮度；
   - 叠加层内容：并集轮廓 + 每 30° 的方位/俯仰网格 + 每座炮塔自己的包线（可选）；
   - HUD 二维图：横轴方位（-180°…+180°），纵轴俯仰（-90°…+90°），填充区域即包线。
 - **多炮塔并集**：同一武器站上的多座炮塔（例如双联装）或整车的全部炮塔会被合并成一片区域，
@@ -47,7 +48,7 @@
 
 ## 安装
 
-**已构建好的 DLL**：见 [Releases](https://github.com/Astervolans/NO-GimbalDisplay/releases)（`v0.0.1-7` 附带
+**已构建好的 DLL**：见 [Releases](https://github.com/Astervolans/NO-GimbalDisplay/releases)（`v0.0.1-8` 附带
 `GimbalDisplay.dll`）；也可以本地执行 `./build.ps1 -Deploy` 直接编译并安装。然后按下面第 2 步放置文件即可。
 
 1. 给 Nuclear Option 安装 **BepInEx 5（x64, Mono）**：
@@ -120,9 +121,8 @@
 | Scope | `FallbackElevationMax` | `60` | 同上（仰角） |
 | Overlay | `DrawOverlay` | `true` | 包线叠加层总开关 |
 | Overlay | `HudLinePixels` | `2.4` | HUD 外边缘线宽（像素）；内嵌细边自动更细 |
-| Overlay | `Blend` | `Alpha` | 合成方式：`Alpha` 普通透明 / `Screen` 滤色（发光）/ `Additive` 叠加（实测三档亮度不同，可热切换） |
-| Overlay | `Opacity` | `1.0` | HUD 线条的额外透明度倍率（0 = 不可见） |
-| Overlay | `SoftEdges` | `true` | 线条两缘按顶点渐变淡出（Overlay 画布的抗锯齿替代） |
+| Overlay | `Opacity` | `1.0` | HUD 线条亮度倍率（Additive 下缩放 RGB；0 = 不可见） |
+| Overlay | `SoftEdges` | `true` | 线条两缘按顶点渐变淡出（Additive 下用 RGB 渐变实现软边） |
 | Overlay | `ShowTurretOutlines` | `true` | 每座炮塔自己的包线（暗色） |
 | Overlay | `ShowGrid` | `true` | 二维面板里的方位/俯仰网格（HUD 上不再画网格/填充） |
 | Overlay | `GridAzStep` / `GridElStep` | `30` | 网格间隔（度），0 = 关闭 |
@@ -130,10 +130,11 @@
 | Panel | `PanelScale` | `0.95` | 面板缩放（自动乘屏幕高度/1080） |
 | Panel | `PanelCenterX` / `PanelCenterY` | `0.12` / `0.16` | 面板**中心**在屏幕上的比例位置（0…1，X 从左、Y 从下） |
 | Panel | `ShowTargets` | `true` | 火控瞄准点方位与「是否在包线内」 |
-| Colors | `UnionColor` … `WarningColor` | 绿色系 | `r,g,b,a`（0–1）或 `#RRGGBBAA` |
+| Colors | `LineColor` … `WarningColor` | `0,1,0,1` | `r,g,b,a`（0–1）或 `#RRGGBBAA` |
 | Advanced | `ScanInterval` | `0.1` | 炮塔扫描间隔（秒） |
+| Advanced | `OverlayTest` | `false` | 诊断：画布混合/排序测试并保存 `overlay-test.png` |
 
-颜色项：`UnionColor`（并集轮廓）、`TurretColor`（单炮塔轮廓）、`GridColor`、`FillColor`、
+颜色项：`LineColor`（并集轮廓与单炮塔轮廓共用，单炮塔自动调暗）、`GridColor`、`FillColor`、
 `PanelColor`（面板底色）、`AccentColor`（标题/高亮）、`WarningColor`（超出包线）。
 
 > 面板以**中心点**定位，`PanelCenterX/Y` 是 0…1 的比例（与分辨率无关），例如 `0.5/0.5` 就是屏幕正中。
@@ -192,18 +193,19 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
 
 ### 3. 渲染
 
-- 叠加层：`Graphics.DrawMesh(mesh, matrix, material, 0, camera)` **只提交给玩家相机**，
-  顶点放在相机近平面稍前（队列 3990）：
-  - 原生 HUD 是 ScreenSpaceOverlay 画布，在整条渲染管线之后合成，所以本模组**在原生 HUD 之下**，
-    不会挡住仪表；
-  - 座舱遮挡用 shader 状态解决：材质设置 `_ZTest = Always`、`_ZWrite = Off`，
-    因此座舱结构/机体永远不会盖住包线（0.0.1(6) 正是因为那个 shader 没有 `_ZTest` 属性才残留遮挡）；
-  - 只对主相机提交，所以不会出现在 MFD / 武器摄像头里；顶点按相机**姿态**投影，无视差；
-  - 线条是 5 列顶点渐变（软边）+ 转角处的径向渐变圆盘（补角），因此折角完整、边缘平滑；
-  - 材质用游戏内置的 `Hidden/Internal-Colored`（`Debug.DrawLine` 用的那个），它同时支持
-    `_SrcBlend/_DstBlend` 与顶点色：`Screen`（`OneMinusDstColor/One`）、`Additive`（`One/One`）
-    都实测生效（三档渲染亮度 0.369 / 0.456 / 0.460，可热切换）；之前用的 URP 粒子 shader 才是不响应混合的那个。
-    本地 Unity 2022.3.62f2c1 与游戏同版本，后续如需完全自控也可改打包自定义 shader，当前无需。
+- 叠加层：ScreenSpaceOverlay 画布 + 自绘 `MaskableGraphic`（`Hidden/Internal-Colored`，固定 Additive）：
+  - 游戏用**第二台座舱相机**（`CameraStateManager.cockpitCamRender`，见 `CameraCockpitState.EnterState`）
+    单独渲染座舱，所以 `Graphics.DrawMesh` 在主相机上的线条会被它盖住；Overlay 画布在**所有相机之后**
+    合成，因此座舱结构/机体永远不会遮挡包线；
+  - 原生 HUD 同样全是 ScreenSpaceOverlay 画布（场景里 `m_RenderMode = 0`，排序 0/1/2/3/10/11/20），
+    本模组的画布每帧取"当前活动 Overlay 画布的最小 sortingOrder − 1"（同 sortingLayer），
+    所以始终在所有原生 HUD 之下；2D 面板是 IMGUI，不受影响；
+  - 只按主相机姿态投影（没有位置），所以不会出现在 MFD / 武器摄像头里、无视差；
+  - 线条是沿着折线逐点求**角平分线斜接偏移**的连续带（5 列顶点渐变做软边，斜接限制 2.5），
+    相邻线段的顶点共享，内外边缘在折角处完全连续；不再有折角圆盘；
+  - 混合固定为 **Additive**（`One / One`），`_SrcBlend/_DstBlend` 在 `Hidden/Internal-Colored`
+    上直接生效；`Overlay.Opacity` 缩放 RGB（Additive 下 alpha 不起作用）；
+  - `Advanced.OverlayTest` 会用两个测试画布（线条在下、半透明红块在上）截图验证混合与排序。
 - 2D：IMGUI 面板 + 一张由并集栅格生成的 `Texture2D`（只在包线/配置变化时重建），
   十字（当前指向）与方框（火控瞄准点）每帧更新。面板以中心点定位、宽高由文本自动测量，中英文都不截断。
 - 几何只在**炮塔集合、极限或炮塔座姿态变化**时重建（默认 10 Hz 扫描一次），每帧只更新指向标记，
@@ -252,11 +254,11 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
    启动时应能看到：
 
    ```
-   [Info   :   BepInEx] Loading [Gimbal Display 0.0.1.7]
+   [Info   :   BepInEx] Loading [Gimbal Display 0.0.1.8]
    [Info   :Gimbal Display] UI language: Chinese (mode=Auto, systemLanguage=ChineseSimplified, culture=zh-CN)
-   [Info   :Gimbal Display] Overlay shader: Hidden/Internal-Colored (ZTest Always, blend switchable)
-   [Info   :Gimbal Display] HUD overlay ready (shader: Hidden/Internal-Colored, blend: Alpha, soft edges: on, self-test vertices: 60)
-   [Info   :Gimbal Display] Gimbal Display 0.0.1(7) loaded. Game fields: ok
+   [Info   :Gimbal Display] Overlay shader: Hidden/Internal-Colored (additive)
+   [Info   :Gimbal Display] HUD overlay ready (shader: Hidden/Internal-Colored (additive), blend: Additive, soft edges: on, self-test vertices: 15)
+   [Info   :Gimbal Display] Gimbal Display 0.0.1(8) loaded. Game fields: ok
    ```
 
 2. **面板完全不出现**
@@ -343,6 +345,5 @@ union in vehicle space, projects it at infinity as a HUD overlay plus a compact 
 live pointing direction and whether the current target is inside the envelope. Nothing is modified
 server-side; the mod is read-only. Build with `./build.ps1 -Deploy`; `./build.ps1 -Check` runs the
 geometry test-suite and a compile check that does not need the game installed.
-
 
 
