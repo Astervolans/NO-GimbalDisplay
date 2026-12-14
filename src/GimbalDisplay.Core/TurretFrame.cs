@@ -6,10 +6,17 @@ namespace GimbalDisplay.Core
     /// Orientation of a turret's yaw-0 frame expressed in hull (vehicle body) space.
     ///
     /// The game rotates a turret by writing its local Y euler angle (yaw) and rotates a
-    /// child pivot by its local X euler angle (elevation), so the "zero" direction of a
-    /// turret is the parent transform's forward axis. We capture that parent frame in
-    /// the hull frame as three orthonormal basis vectors, which keeps the math valid for
-    /// turrets that are mounted at an angle (side sponsons, tail guns, ...).
+    /// child pivot by its local X euler angle (elevation). Normally the elevation pivot's
+    /// forward at zero elevation is the parent transform's forward axis, and the yaw-0
+    /// direction is that same axis. Some mod turrets (e.g. the Aryx swivel gun pod) mount
+    /// the elevation pivot with a rest rotation, so its zero-elevation forward is a
+    /// different axis (the parent's up). <see cref="Baseline"/> keeps the actual zero-elevation
+    /// direction so the envelope math stays correct for those turrets.
+    ///
+    /// <see cref="Right"/>/<see cref="Up"/>/<see cref="Forward"/> are the yaw-0 basis vectors;
+    /// <see cref="Baseline"/> is the zero-elevation direction in those basis coordinates
+    /// (default (0,0,1) = Forward). Elevation rotates the baseline around <see cref="Right"/>
+    /// and yaw rotates the result around <see cref="Up"/>.
     /// </summary>
     public readonly struct TurretFrame
     {
@@ -17,11 +24,32 @@ namespace GimbalDisplay.Core
         public readonly Vec3 Up;
         public readonly Vec3 Forward;
 
+        /// <summary>Zero-elevation direction in (Right, Up, Forward) coordinates.</summary>
+        public readonly Vec3 Baseline;
+
         public TurretFrame(Vec3 right, Vec3 up, Vec3 forward)
         {
             Right = right.Normalized;
             Up = up.Normalized;
             Forward = forward.Normalized;
+            Baseline = Vec3.Forward;
+        }
+
+        /// <summary>
+        /// Builds a frame whose zero-elevation barrel direction is <paramref name="baselineHull"/>
+        /// (in hull space) instead of <paramref name="forward"/>.
+        /// </summary>
+        public TurretFrame(Vec3 right, Vec3 up, Vec3 forward, Vec3 baselineHull)
+            : this(right, up, forward)
+        {
+            Vec3 baseline = baselineHull.Normalized;
+            if (baseline.SqrLength < 1e-6f)
+            {
+                Baseline = Vec3.Forward;
+                return;
+            }
+
+            Baseline = new Vec3(Vec3.Dot(baseline, Right), Vec3.Dot(baseline, Up), Vec3.Dot(baseline, Forward));
         }
 
         public static readonly TurretFrame Identity = new TurretFrame(Vec3.Right, Vec3.Up, Vec3.Forward);
@@ -39,7 +67,20 @@ namespace GimbalDisplay.Core
             float cosYaw = (float)Math.Cos(yaw);
             float sinYaw = (float)Math.Sin(yaw);
 
-            return Forward * (cosYaw * cosEl) + Right * (sinYaw * cosEl) + Up * sinEl;
+            // Elevation rotates the zero-elevation baseline around Right; yaw then rotates
+            // the result around Up.
+            float bx = Baseline.X;
+            float by = Baseline.Y;
+            float bz = Baseline.Z;
+
+            float vy = by * cosEl + bz * sinEl;
+            float vz = -by * sinEl + bz * cosEl;
+            float vx = bx;
+
+            float x = vx * cosYaw + vz * sinYaw;
+            float z = -vx * sinYaw + vz * cosYaw;
+
+            return Right * x + Up * vy + Forward * z;
         }
 
         /// <summary>Projects a hull-space direction into this frame's yaw / elevation.</summary>
@@ -50,11 +91,31 @@ namespace GimbalDisplay.Core
             float y = Vec3.Dot(d, Up);
             float z = Vec3.Dot(d, Forward);
 
-            if (y > 1f) y = 1f;
-            else if (y < -1f) y = -1f;
+            float bx = Baseline.X;
+            float by = Baseline.Y;
+            float bz = Baseline.Z;
 
-            elevationDegrees = (float)(Math.Asin(y) * 180.0 / Math.PI);
-            yawDegrees = (float)(Math.Atan2(x, z) * 180.0 / Math.PI);
+            // d = R_y(yaw) * R_x(-elevation) * Baseline. The elevation rotation keeps the
+            // Right component (bx) and rotates the (Up, Forward) pair; the yaw rotation
+            // keeps Up and rotates the (Right, Forward) pair.
+            float rhoSquared = x * x + z * z;
+            float vzSquared = rhoSquared - bx * bx;
+            float vz = vzSquared > 0f ? (float)Math.Sqrt(vzSquared) : 0f;
+
+            float sinEl = y * bz - vz * by;
+            float cosEl = y * by + vz * bz;
+            elevationDegrees = (float)(Math.Atan2(sinEl, cosEl) * 180.0 / Math.PI);
+
+            if (rhoSquared > 1e-9f)
+            {
+                float sinYaw = vz * x - bx * z;
+                float cosYaw = x * bx + z * vz;
+                yawDegrees = (float)(Math.Atan2(sinYaw, cosYaw) * 180.0 / Math.PI);
+            }
+            else
+            {
+                yawDegrees = 0f;
+            }
         }
 
         /// <summary>
@@ -70,6 +131,7 @@ namespace GimbalDisplay.Core
             error = Math.Max(error, Math.Abs(Right.Length - 1f) * 90f);
             error = Math.Max(error, Math.Abs(Up.Length - 1f) * 90f);
             error = Math.Max(error, Math.Abs(Forward.Length - 1f) * 90f);
+            error = Math.Max(error, Math.Abs(Baseline.Length - 1f) * 90f);
             return error;
         }
 

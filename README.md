@@ -161,14 +161,26 @@
 这三个值与游戏自己的炮塔控制代码完全一致（它把炮塔本地 Y 欧拉角限制在 `±traverseRange`，
 俯仰枢轴本地 X 欧拉角限制在 `[-maxElevation, -minElevation]`，即上仰为负 X 旋转）。
 
-炮塔的「零位方向」是其**父节点（炮塔座）的 +Z**。由于炮塔可能斜着安装在机体上（侧舷炮、尾炮、
-直升机颏部炮塔等），我们记录父节点相对**载具根节点**的旋转，得到一个正交基：
+炮塔的「零位方向」通常是其**父节点（炮塔座）的 +Z**。由于炮塔可能斜着安装在机体上（侧舷炮、尾炮、
+直升机颏部炮塔等），我们记录父节点相对**载具根节点**的旋转，得到一个正交基 (Right, Up, Forward)：
 
 ```
 d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·sin(pitch)
 ```
 
-于是每座炮塔的包线就是该基下的一个"球面矩形"：`|yaw| ≤ traverseRange`，`minElevation ≤ pitch ≤ maxElevation`。
+并据此把包线当作该基下的一个"球面矩形"：`|yaw| ≤ traverseRange`，`minElevation ≤ pitch ≤ maxElevation`。
+
+但少数 mod 炮塔会把俯仰枢轴挂在一个带**静止旋转**的中间节点下（例如 Aryx Swivel Gunpod 的
+`Gun_Cradle` 绕 X 转 -90°）。这时零仰角时的炮管方向并不是父节点的前向，而是俯仰枢轴父节点
+（`Elevator_Servo.parent`）的前向——在父节点基下表现为 Up。旧实现只按父节点 Forward 计算，
+会把整条包线错误地转到后方/侧方。现在额外记录**零仰角基准** Baseline（俯仰枢轴父节点前向，
+去掉当前 yaw 后转到载具空间），方向公式改为：
+
+```
+d(yaw, pitch) = R_yaw(Up, yaw) · R_x(Right, -pitch) · Baseline
+```
+
+普通炮塔的 Baseline 就是 Forward，行为不变。`F9` 诊断行里的 `baseline=(x,y,z)` 可用来确认。
 
 #### 射击锥（firingCones）
 
@@ -261,11 +273,11 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
    启动时应能看到：
 
    ```
-   [Info   :   BepInEx] Loading [Gimbal Display 0.0.1.12]
+   [Info   :   BepInEx] Loading [Gimbal Display 0.0.1.13]
    [Info   :Gimbal Display] UI language: Chinese (mode=Auto, systemLanguage=ChineseSimplified, culture=zh-CN)
    [Info   :Gimbal Display] Overlay shader: Hidden/Internal-Colored (additive)
    [Info   :Gimbal Display] HUD overlay ready (shader: Hidden/Internal-Colored (additive), blend: Additive, soft edges: on, self-test vertices: 15)
-   [Info   :Gimbal Display] Gimbal Display 0.0.1(12) loaded. Game fields: ok
+   [Info   :Gimbal Display] Gimbal Display 0.0.1(13) loaded. Game fields: ok
    ```
 
 2. **面板完全不出现**

@@ -33,6 +33,7 @@ namespace GimbalDisplay.Core.Tests
             TestDegenerateLimits();
             TestHudProjection();
             TestFiringCones();
+            TestRotatedElevationBaseline();
             TestInnerOutline();
 
             RenderAscii("Helicopter chin turret (yaw +/-120, elevation -60..+20)",
@@ -408,6 +409,56 @@ namespace GimbalDisplay.Core.Tests
             var trivial = new UnionCoverage(new TurretSpec("mg", wideLimits, TurretFrame.Identity,
                 new[] { new FiringConeSpec(Vec3.Forward, 179.99f, false) }));
             Check("cone: full-sphere inclusion is ignored", trivial.ContainsAzEl(120f, 40f));
+        }
+
+        /// <summary>
+        /// Mod turrets can mount the elevation pivot with a rest rotation, so the zero-elevation
+        /// barrel direction is not the turret parent's forward. The Aryx swivel gun pod: parent
+        /// forward = hull down, parent up = hull forward, zero-elevation barrel = hull forward.
+        /// </summary>
+        private static void TestRotatedElevationBaseline()
+        {
+            var frame = new TurretFrame(Vec3.Right, Vec3.Forward, new Vec3(0f, -1f, 0f), Vec3.Forward);
+            var coverage = new UnionCoverage(new TurretSpec(
+                "swivel gunpod",
+                new TurretLimits(90f, -45f, 0f),
+                frame));
+
+            Check("baseline frame: hull forward is covered", coverage.ContainsHullDirection(new Vec3(0f, 0f, 1f)));
+            Check("baseline frame: forward-down 40 is covered", coverage.ContainsHullDirection(new Vec3(0f, -0.6428f, 0.766f)));
+            Check("baseline frame: forward-down 60 is outside", !coverage.ContainsHullDirection(new Vec3(0f, -0.866f, 0.5f)));
+            Check("baseline frame: forward-up 20 is outside", !coverage.ContainsHullDirection(new Vec3(0f, 0.342f, 0.94f)));
+
+            // Yaw 90 at depression 45 points right-forward level (0.707, 0, 0.707) in hull space.
+            Vec3 rightForward = frame.Direction(90f, -45f);
+            Check("baseline frame: yaw 90 el -45 direction", Near(rightForward.X, 0.7071f, 1e-3f)
+                                                              && Near(rightForward.Y, 0f, 1e-3f)
+                                                              && Near(rightForward.Z, 0.7071f, 1e-3f));
+            Check("baseline frame: right-forward is covered", coverage.ContainsHullDirection(rightForward));
+            Check("baseline frame: right 90 at 45 depression is outside",
+                !coverage.ContainsHullDirection(new Vec3(0.7071f, -0.7071f, 0f)));
+
+            foreach (float yaw in new[] { -90f, -45f, 0f, 30f, 90f })
+            {
+                foreach (float el in new[] { -45f, -20f })
+                {
+                    Vec3 direction = frame.Direction(yaw, el);
+                    frame.ToAngles(direction, out float yaw2, out float el2);
+                    Check("baseline round trip yaw " + yaw + " el " + el, Near(yaw2, yaw, 0.05f) && Near(el2, el, 0.05f));
+                }
+            }
+
+            // Zero elevation is the yaw axis for this turret, so yaw is indeterminate there.
+            frame.ToAngles(frame.Direction(0f, 0f), out float zeroYaw, out float zeroElevation);
+            Check("baseline: zero elevation direction has elevation 0", Near(zeroElevation, 0f, 0.05f));
+            Check("baseline: zero elevation direction is the hull forward",
+                Near(frame.Direction(0f, 0f).Z, 1f, 1e-3f));
+
+            // Default frames keep the old behaviour (baseline = forward).
+            var plain = new TurretFrame(Vec3.Right, Vec3.Up, Vec3.Forward);
+            var plainCoverage = new UnionCoverage(new TurretSpec("plain", new TurretLimits(45f, -10f, 30f), plain));
+            Check("plain frame: forward covered", plainCoverage.ContainsHullDirection(new Vec3(0f, 0f, 1f)));
+            Check("plain frame: down 40 outside", !plainCoverage.ContainsHullDirection(new Vec3(0f, -0.6428f, 0.766f)));
         }
 
         private static void TestInnerOutline()

@@ -69,9 +69,12 @@ namespace GimbalDisplay
                     builder.AppendLine("  [" + i + "] " + snapshot.Turret.name
                                        + " parent=" + (snapshot.Parent != null ? snapshot.Parent.name : "<null>")
                                        + " limits=" + snapshot.Limits
-                                       + " fromGame=" + snapshot.LimitsFromGame
-                                       + " frameError=" + snapshot.Frame.OrthonormalityErrorDegrees().ToString("0.##")
-                                       + " cones=" + snapshot.Cones.Length
+                                      + " fromGame=" + snapshot.LimitsFromGame
+                                      + " frameError=" + snapshot.Frame.OrthonormalityErrorDegrees().ToString("0.##")
+                                      + " baseline=(" + snapshot.Frame.Baseline.X.ToString("0.##") + ","
+                                      + snapshot.Frame.Baseline.Y.ToString("0.##") + ","
+                                      + snapshot.Frame.Baseline.Z.ToString("0.##") + ")"
+                                      + " cones=" + snapshot.Cones.Length
                                        + " aim=" + snapshot.AimDirection
                                        + (snapshot.AimPointValid
                                            ? " fc-aimpoint=" + snapshot.AimPointDistance.ToString("0") + "m"
@@ -179,5 +182,4 @@ namespace GimbalDisplay
         }
     }
 }
-
 

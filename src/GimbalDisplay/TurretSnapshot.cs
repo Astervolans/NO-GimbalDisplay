@@ -35,6 +35,7 @@ namespace GimbalDisplay
         {
             Transform parent = turret.transform.parent != null ? turret.transform.parent : hull;
             Quaternion relative = Quaternion.Inverse(hull.rotation) * parent.rotation;
+            Vec3 baselineHull = ComputeElevationBaseline(turret, hull, parent);
 
             var snapshot = new TurretSnapshot
             {
@@ -45,7 +46,8 @@ namespace GimbalDisplay
                 Frame = new TurretFrame(
                     ToVec(relative * Vector3.right),
                     ToVec(relative * Vector3.up),
-                    ToVec(relative * Vector3.forward)),
+                    ToVec(relative * Vector3.forward),
+                    baselineHull),
             };
 
             bool fromGame = GameLink.TryGetLimits(turret, out float yawHalfRange, out float minElevation, out float maxElevation);
@@ -61,6 +63,32 @@ namespace GimbalDisplay
             snapshot.Cones = BuildCones(turret, hull);
             snapshot.UpdateLive(hull, false);
             return snapshot;
+        }
+
+        /// <summary>
+        /// The direction the barrel points at zero elevation (before yaw and elevation are applied),
+        /// in hull space. Normally this is the turret parent's forward; but some turrets mount the
+        /// elevation pivot with a rest rotation (e.g. the Aryx swivel gun pod), so the pivot's
+        /// forward at zero elevation is its parent's forward, which can be a different axis.
+        /// The game sets the elevation pivot's local rotation to Euler(elevationAngle, 0, 0), so its
+        /// parent's forward is the true zero-elevation reference.
+        /// </summary>
+        private static Vec3 ComputeElevationBaseline(Turret turret, Transform hull, Transform parent)
+        {
+            Transform elevation = GameLink.ElevationTransform(turret);
+            if (elevation == null) return ToVec(Quaternion.Inverse(hull.rotation) * parent.rotation * Vector3.forward);
+
+            Transform elevationParent = elevation.parent;
+            Quaternion zeroWorldRotation = elevationParent != null
+                ? elevationParent.rotation
+                : turret.transform.rotation;
+            Vector3 zeroWorldForward = zeroWorldRotation * Vector3.forward;
+
+            // Remove the current yaw so the baseline is expressed in the turret's yaw-0 frame, then
+            // map the parent frame into hull space.
+            Vector3 full = Quaternion.Inverse(turret.transform.rotation) * zeroWorldForward;
+            Vector3 hullBaseline = hull.InverseTransformDirection(parent.rotation * full);
+            return hullBaseline.sqrMagnitude > 1e-6f ? ToVec(hullBaseline.normalized) : Vec3.Forward;
         }
 
         private static readonly FiringConeSpec[] EmptyCones = new FiringConeSpec[0];

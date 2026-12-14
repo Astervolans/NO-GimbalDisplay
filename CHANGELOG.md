@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.1 (build 13)
+
+- **修复 mod 炮塔指向范围错误**（如 Aryx Swivel Gunpod）：当俯仰枢轴挂在带静止旋转的中间节点下
+  （其零仰角前向不是炮塔父节点的前向）时，旧实现把零仰角方向当作父节点 Forward，导致整条包线
+  被转到后方/侧方。现在从俯仰枢轴父节点的前向计算**零仰角基准** Baseline，方向按
+  `R_yaw(Up, yaw)·R_x(Right, -pitch)·Baseline` 生成；普通炮塔的 Baseline = Forward，行为不变。
+- 诊断 dump 的炮塔行增加 `baseline=(x,y,z)`，便于确认基准方向。
+- 新增覆盖该布局的核心测试（共 427 项）。
+- Release 改为 `v0.0.1.13`（NOMNOM manifest 同步到该版本）。
+
 ## 0.0.1 (build 12)
 
 - **删除机头指向符号**（W 标记及之前的菱形/文字）：面板只保留纯 45° 参考网格，机头 0° 轴
