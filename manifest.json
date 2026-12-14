@@ -1,6 +1,6 @@
 {
   "name": "GimbalDisplay",
-  "version_number": "1.3.0",
+  "version_number": "1.4.0",
   "website_url": "https://github.com/Astervolans/NO-GimbalDisplay",
   "description": "Shows the pointing envelope (gimbal limits) of the turrets you control in Nuclear Option, and their union when several turrets are slaved together. Client-side only. Requires BepInEx 5 (x64).",
   "dependencies": []

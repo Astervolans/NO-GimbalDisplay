@@ -16,3 +16,7 @@ docs/*.ppm
 # Generated mod output
 dist/
 *.zip
+
+# Local reverse-engineering scratch (never commit decompiled game code)
+_tmp/
+_decomp/

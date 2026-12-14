@@ -23,10 +23,13 @@ namespace GimbalDisplay
         /// <summary>Barrel origin in hull space (used for the target bearing).</summary>
         public Vector3 MuzzleLocal;
 
-        public bool TargetValid;
-        public Vector3 TargetDirection = Vector3.forward;
-        public float TargetDistance;
-        public string TargetName = string.Empty;
+        /// <summary>True when the game's fire-control solution (lead / ballistic aim point) is available.</summary>
+        public bool AimPointValid;
+
+        /// <summary>Direction from the muzzle to the computed aim point, in hull space.</summary>
+        public Vector3 AimPointDirection = Vector3.forward;
+
+        public float AimPointDistance;
 
         public static TurretSnapshot Create(Turret turret, Transform hull, PluginConfig config, string label)
         {
@@ -103,7 +106,7 @@ namespace GimbalDisplay
         }
 
         /// <summary>Refreshes the live pointing direction (and the target bearing) each frame.</summary>
-        public void UpdateLive(Transform hull, bool withTarget)
+        public void UpdateLive(Transform hull, bool withAimPoint)
         {
             if (Turret == null || hull == null) return;
 
@@ -128,32 +131,18 @@ namespace GimbalDisplay
             if (AimDirection.sqrMagnitude < 1e-4f) AimDirection = Vector3.forward;
             MuzzleLocal = hull.InverseTransformPoint(barrel.position);
 
-            TargetValid = false;
-            TargetDirection = Vector3.forward;
-            TargetDistance = 0f;
-            TargetName = string.Empty;
-            if (!withTarget) return;
+            AimPointValid = false;
+            AimPointDirection = Vector3.forward;
+            AimPointDistance = 0f;
+            if (!withAimPoint) return;
 
-            Unit target = GameLink.GetTarget(Turret);
-            if (target == null) return;
+            // The fire-control solution the turret is steering to, not the raw target position:
+            // it already includes lead, gravity/drag and the game's firing-cone clamp.
+            if (!GameLink.TryGetAimVector(Turret, out Vector3 aimVector)) return;
 
-            Vector3 delta = target.transform.position - barrel.position;
-            float distance = delta.magnitude;
-            if (distance < 1f) return;
-
-            TargetValid = true;
-            TargetDirection = hull.InverseTransformDirection(delta).normalized;
-            TargetDistance = distance;
-
-            try
-            {
-                string name = target.unitName;
-                TargetName = string.IsNullOrEmpty(name) ? target.name : name;
-            }
-            catch (Exception)
-            {
-                TargetName = target.name;
-            }
+            AimPointValid = true;
+            AimPointDirection = hull.InverseTransformDirection(aimVector).normalized;
+            AimPointDistance = aimVector.magnitude;
         }
 
         private static Vec3 ToVec(Vector3 value)

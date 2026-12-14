@@ -134,6 +134,16 @@ public class CameraStateManager : SceneSingleton<CameraStateManager>
     public Camera mainCamera;
 }
 
+public class FlightHud : SceneSingleton<FlightHud>
+{
+    private Canvas canvas;
+}
+
+public class PlayerSettings
+{
+    public static bool cinematicMode;
+}
+
 public class GameplayUI : SceneSingleton<GameplayUI>
 {
     public static bool GameIsPaused;

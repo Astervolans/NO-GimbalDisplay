@@ -22,6 +22,8 @@ namespace GimbalDisplay
         private static AccessTools.FieldRef<Turret, Transform> _elevationTransform;
         private static AccessTools.FieldRef<Turret, FiringCone[]> _firingCones;
         private static AccessTools.FieldRef<FiringCone, bool> _coneExclusion;
+        private static AccessTools.FieldRef<Turret, Vector3> _aimVector;
+        private static AccessTools.FieldRef<FlightHud, Canvas> _flightHudCanvas;
         private static CombatHUD _canvasOwner;
         private static Canvas _hudCanvas;
 
@@ -53,6 +55,8 @@ namespace GimbalDisplay
             _elevationTransform = BindField<Turret, Transform>("Turret.elevationTransform", "elevationTransform", "pitchTransform", "elevationPivot");
             _firingCones = BindField<Turret, FiringCone[]>("Turret.firingCones", "firingCones");
             _coneExclusion = BindField<FiringCone, bool>("FiringCone.exclusion", "exclusion");
+            _aimVector = BindField<Turret, Vector3>("Turret.aimVector", "aimVector");
+            _flightHudCanvas = BindField<FlightHud, Canvas>("FlightHud.canvas", "canvas");
 
             LimitsAvailable = _traverseRange != null && _minElevation != null && _maxElevation != null;
 
@@ -354,6 +358,27 @@ namespace GimbalDisplay
             }
         }
 
+        /// <summary>
+        /// The fire-control solution the turret is currently steering to (<c>Turret.aimVector</c>):
+        /// a world-space vector from the muzzle to the lead/ballistic aim point, including the
+        /// game's own firing-cone clamp. Only reading the stored value avoids side effects.
+        /// </summary>
+        public static bool TryGetAimVector(Turret turret, out Vector3 aimVector)
+        {
+            aimVector = Vector3.zero;
+            if (turret == null || _aimVector == null) return false;
+
+            try
+            {
+                aimVector = _aimVector(turret);
+                return aimVector.sqrMagnitude > 1f;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         // ------------------------------------------------------------ HUD visibility
 
         /// <summary>The canvas the game's own HUD lives on (cached).</summary>
@@ -386,6 +411,34 @@ namespace GimbalDisplay
             }
         }
 
+        /// <summary>The game's own HUD canvas (the one <c>FlightHud.EnableCanvas</c> toggles).</summary>
+        public static Canvas FlightHudCanvas
+        {
+            get
+            {
+                FlightHud hud;
+                try
+                {
+                    hud = SceneSingleton<FlightHud>.i;
+                }
+                catch (Exception)
+                {
+                    return null;
+                }
+
+                if (hud == null || _flightHudCanvas == null) return null;
+
+                try
+                {
+                    return _flightHudCanvas(hud);
+                }
+                catch (Exception)
+                {
+                    return null;
+                }
+            }
+        }
+
         /// <summary>
         /// Mirrors the game's own HUD visibility: hidden while paused / in the settings menu,
         /// while the full-screen map is open and whenever the HUD canvas itself is off.
@@ -394,6 +447,16 @@ namespace GimbalDisplay
         {
             CombatHUD hud = Hud;
             if (hud == null) return false;
+
+            try
+            {
+                // Graphics option "Cinematic mode" / hide UI.
+                if (PlayerSettings.cinematicMode) return false;
+            }
+            catch (Exception)
+            {
+                // keep going
+            }
 
             try
             {
@@ -414,10 +477,17 @@ namespace GimbalDisplay
                 // keep going
             }
 
-            // The HUD canvas is switched off while a full-screen menu owns the screen.
-            // (Do not test the *menu* canvas: it can stay enabled during normal flight.)
-            Canvas canvas = HudCanvas;
-            if (canvas != null && !canvas.enabled) return false;
+            // The decisive signal: the game disables this very canvas for the settings menu,
+            // the full-screen map, orbit / flyby / free cameras and some chase positions.
+            Canvas flight = FlightHudCanvas;
+            if (flight != null && (!flight.enabled || !flight.gameObject.activeInHierarchy)) return false;
+
+            // Fallback when FlightHud could not be read.
+            if (flight == null)
+            {
+                Canvas canvas = HudCanvas;
+                if (canvas != null && (!canvas.enabled || !canvas.gameObject.activeInHierarchy)) return false;
+            }
 
             return true;
         }

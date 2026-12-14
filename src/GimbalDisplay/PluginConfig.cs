@@ -90,13 +90,13 @@ namespace GimbalDisplay
 
             DrawOverlay = Bind(file, "Overlay", "DrawOverlay", true,
                 "Draw the coverage envelope as a HUD projection at infinity.");
-            HudLinePixels = Bind(file, "Overlay", "HudLinePixels", 1.8f,
+            HudLinePixels = Bind(file, "Overlay", "HudLinePixels", 2.4f,
                 new ConfigDescription("Line thickness in pixels for the HUD (infinity) projection.",
                     new AcceptableValueRange<float>(0.5f, 8f)));
             ShowTurretOutlines = Bind(file, "Overlay", "ShowTurretOutlines", true,
                 "Draw each turret's own envelope outline in a dimmer colour.");
             ShowGrid = Bind(file, "Overlay", "ShowGrid", true,
-                "Draw azimuth / elevation grid arcs inside the coverage.");
+                "Draw the azimuth / elevation grid inside the 2D panel plot.");
             GridAzStep = Bind(file, "Overlay", "GridAzStep", 30f,
                 new ConfigDescription("Meridian spacing in degrees (0 disables).", new AcceptableValueRange<float>(0f, 90f)));
             GridElStep = Bind(file, "Overlay", "GridElStep", 30f,
@@ -113,19 +113,19 @@ namespace GimbalDisplay
                 new ConfigDescription("Vertical position of the panel centre, 0 = bottom edge, 1 = top edge.",
                     new AcceptableValueRange<float>(0f, 1f)));
             ShowTargets = Bind(file, "Panel", "ShowTargets", true,
-                "Mark the current target bearing and whether it is inside the coverage.");
+                "Mark the fire-control aim point (lead / ballistic solution) and whether it is inside the coverage.");
 
-            UnionColor = Bind(file, "Colors", "UnionColor", "0.42,0.92,0.98,0.95",
+            UnionColor = Bind(file, "Colors", "UnionColor", "0.36,1.00,0.48,0.95",
                 "Union silhouette colour (r,g,b,a in 0..1 or #RRGGBBAA).");
-            TurretColor = Bind(file, "Colors", "TurretColor", "0.30,0.68,0.86,0.55",
+            TurretColor = Bind(file, "Colors", "TurretColor", "0.28,0.72,0.38,0.55",
                 "Per-turret outline colour.");
-            GridColor = Bind(file, "Colors", "GridColor", "0.32,0.74,0.90,0.20",
+            GridColor = Bind(file, "Colors", "GridColor", "0.24,0.68,0.32,0.20",
                 "Grid arc colour.");
-            FillColor = Bind(file, "Colors", "FillColor", "0.22,0.62,0.90,0.12",
+            FillColor = Bind(file, "Colors", "FillColor", "0.18,0.62,0.26,0.12",
                 "Fill colour of the 2D plot area.");
             PanelColor = Bind(file, "Colors", "PanelColor", "0.015,0.043,0.058,0.80",
                 "HUD panel background.");
-            AccentColor = Bind(file, "Colors", "AccentColor", "0.55,0.95,1.00,1.00",
+            AccentColor = Bind(file, "Colors", "AccentColor", "0.55,1.00,0.62,1.00",
                 "HUD panel title / highlight colour.");
             WarningColor = Bind(file, "Colors", "WarningColor", "1.00,0.42,0.36,1.00",
                 "Colour used for out-of-envelope warnings.");
@@ -133,6 +133,45 @@ namespace GimbalDisplay
             ScanInterval = Bind(file, "Advanced", "ScanInterval", 0.1f,
                 new ConfigDescription("Seconds between turret scans.", new AcceptableValueRange<float>(0.02f, 1f)));
 
+            MigrateLegacyDefaults(file);
+        }
+
+        /// <summary>
+        /// 1.3.0 switched the default palette to green. Existing configs keep their values; only
+        /// entries still holding the old blue defaults are rewritten.
+        /// </summary>
+        private void MigrateLegacyDefaults(ConfigFile file)
+        {
+            bool changed = false;
+            changed |= ReplaceIf(UnionColor, "0.42,0.92,0.98,0.95", "0.36,1.00,0.48,0.95");
+            changed |= ReplaceIf(TurretColor, "0.30,0.68,0.86,0.55", "0.28,0.72,0.38,0.55");
+            changed |= ReplaceIf(GridColor, "0.32,0.74,0.90,0.20", "0.24,0.68,0.32,0.20");
+            changed |= ReplaceIf(FillColor, "0.22,0.62,0.90,0.12", "0.18,0.62,0.26,0.12");
+            changed |= ReplaceIf(AccentColor, "0.55,0.95,1.00,1.00", "0.55,1.00,0.62,1.00");
+
+            if (Math.Abs(HudLinePixels.Value - 1.8f) < 0.001f)
+            {
+                HudLinePixels.Value = 2.4f;
+                changed = true;
+            }
+
+            if (!changed) return;
+
+            try
+            {
+                file.Save();
+            }
+            catch (Exception)
+            {
+                // BepInEx also saves on shutdown
+            }
+        }
+
+        private static bool ReplaceIf(ConfigEntry<string> entry, string oldValue, string newValue)
+        {
+            if (!string.Equals(entry.Value, oldValue, StringComparison.OrdinalIgnoreCase)) return false;
+            entry.Value = newValue;
+            return true;
         }
 
         private void OnEntryChanged(object sender, EventArgs args)
@@ -158,22 +197,22 @@ namespace GimbalDisplay
 
         public Color ColorUnion
         {
-            get { return Colors.Parse(UnionColor.Value, new Color(0.42f, 0.92f, 0.98f, 0.95f)); }
+            get { return Colors.Parse(UnionColor.Value, new Color(0.36f, 1f, 0.48f, 0.95f)); }
         }
 
         public Color ColorTurret
         {
-            get { return Colors.Parse(TurretColor.Value, new Color(0.30f, 0.68f, 0.86f, 0.55f)); }
+            get { return Colors.Parse(TurretColor.Value, new Color(0.28f, 0.72f, 0.38f, 0.55f)); }
         }
 
         public Color ColorGrid
         {
-            get { return Colors.Parse(GridColor.Value, new Color(0.32f, 0.74f, 0.90f, 0.20f)); }
+            get { return Colors.Parse(GridColor.Value, new Color(0.24f, 0.68f, 0.32f, 0.20f)); }
         }
 
         public Color ColorFill
         {
-            get { return Colors.Parse(FillColor.Value, new Color(0.22f, 0.62f, 0.90f, 0.12f)); }
+            get { return Colors.Parse(FillColor.Value, new Color(0.18f, 0.62f, 0.26f, 0.12f)); }
         }
 
         public Color ColorPanel
@@ -183,7 +222,7 @@ namespace GimbalDisplay
 
         public Color ColorAccent
         {
-            get { return Colors.Parse(AccentColor.Value, new Color(0.55f, 0.95f, 1f, 1f)); }
+            get { return Colors.Parse(AccentColor.Value, new Color(0.55f, 1f, 0.62f, 1f)); }
         }
 
         public Color ColorWarning
@@ -241,3 +280,5 @@ namespace GimbalDisplay
         }
     }
 }
+
+

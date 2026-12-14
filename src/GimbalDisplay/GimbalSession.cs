@@ -292,16 +292,15 @@ namespace GimbalDisplay
 
             _geometry = new CoverageGeometry();
             _geometry.Union.AddRange(_coverage.BuildUnionOutline(1f, 1f));
+            _geometry.UnionInner.AddRange(_coverage.BuildUnionInnerOutline(1f, 1f, 0.45f));
             for (int i = 0; i < _coverage.Count; i++)
             {
                 _geometry.TurretOutlines.AddRange(_coverage.BuildTurretOutline(i, 1f, 2f));
             }
 
-            _geometry.Grid.AddRange(_coverage.BuildGridArcs(1f, config.GridAzStep.Value, config.GridElStep.Value));
-
             _hud.SetGeometry(_geometry);
-            _hud.SetStyle(config.ColorUnion, config.ColorTurret, config.ColorGrid, config.HudLinePixels.Value,
-                config.ShowTurretOutlines.Value, config.ShowGrid.Value);
+            _hud.SetStyle(config.ColorUnion, config.ColorTurret, config.HudLinePixels.Value,
+                config.ShowTurretOutlines.Value);
 
             _panel.SetModel(_coverage, _mask, _snapshots, _weaponName,
                 _envelopeMin, _envelopeMax, _envelopeFullAzimuth, config.Revision, config);

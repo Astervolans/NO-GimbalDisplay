@@ -16,7 +16,7 @@ namespace GimbalDisplay
     {
         public const string Guid = "com.gimbaldisplay.nuclearoption";
         public const string PluginName = "Gimbal Display";
-        public const string PluginVersion = "1.3.0";
+        public const string PluginVersion = "1.4.0";
 
         internal static Plugin Instance { get; private set; }
         internal static ManualLogSource Log { get; private set; }

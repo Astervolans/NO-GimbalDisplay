@@ -13,11 +13,11 @@ namespace GimbalDisplay
         /// <summary>Union silhouette.</summary>
         public readonly List<Polyline> Union = new List<Polyline>(16);
 
+        /// <summary>Slightly inset copy of the union silhouette (HUD double-edge style).</summary>
+        public readonly List<Polyline> UnionInner = new List<Polyline>(32);
+
         /// <summary>Each turret's own envelope outline (flattened).</summary>
         public readonly List<Polyline> TurretOutlines = new List<Polyline>(16);
-
-        /// <summary>Azimuth / elevation grid arcs clipped to the union.</summary>
-        public readonly List<Polyline> Grid = new List<Polyline>(32);
 
         public int SegmentCount
         {
@@ -25,8 +25,8 @@ namespace GimbalDisplay
             {
                 int count = 0;
                 count += Segments(Union);
+                count += Segments(UnionInner);
                 count += Segments(TurretOutlines);
-                count += Segments(Grid);
                 return count;
             }
         }

@@ -70,8 +70,8 @@ namespace GimbalDisplay
                                        + " frameError=" + snapshot.Frame.OrthonormalityErrorDegrees().ToString("0.##")
                                        + " cones=" + snapshot.Cones.Length
                                        + " aim=" + snapshot.AimDirection
-                                       + (snapshot.TargetValid
-                                           ? " target=" + snapshot.TargetName + " " + snapshot.TargetDistance.ToString("0") + "m"
+                                       + (snapshot.AimPointValid
+                                           ? " fc-aimpoint=" + snapshot.AimPointDistance.ToString("0") + "m"
                                            : string.Empty));
 
                     for (int c = 0; c < snapshot.Cones.Length; c++)
@@ -135,6 +135,15 @@ namespace GimbalDisplay
 
             try
             {
+                builder.Append("cinematic=").Append(PlayerSettings.cinematicMode).Append(' ');
+            }
+            catch (Exception)
+            {
+                builder.Append("cinematic=? ");
+            }
+
+            try
+            {
                 builder.Append("map=").Append(DynamicMap.mapMaximized).Append(' ');
             }
             catch (Exception)
@@ -154,13 +163,13 @@ namespace GimbalDisplay
 
             try
             {
-                GameplayUI ui = SceneSingleton<GameplayUI>.i;
-                builder.Append("menuCanvas=")
-                    .Append(ui == null || ui.menuCanvas == null ? "null" : ui.menuCanvas.enabled.ToString());
+                Canvas flight = GameLink.FlightHudCanvas;
+                builder.Append("flightCanvas=")
+                    .Append(flight == null ? "null" : (flight.enabled && flight.gameObject.activeInHierarchy).ToString());
             }
             catch (Exception)
             {
-                builder.Append("menuCanvas=?");
+                builder.Append("flightCanvas=?");
             }
 
             return builder.ToString();

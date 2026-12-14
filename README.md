@@ -27,10 +27,13 @@
   - HUD 二维图：横轴方位（-180°…+180°），纵轴俯仰（-90°…+90°），填充区域即包线。
 - **多炮塔并集**：同一武器站上的多座炮塔（例如双联装）或整车的全部炮塔会被合并成一片区域，
   内部互相覆盖的边被自动裁掉，只留外轮廓；面板上同时列出每座炮塔各自的极限。
-- **当前指向与目标**：面板上画出每座炮塔**此刻的实际指向**（白色十字），
-  以及目标方位（方框）——目标落在包线内为青色，超出包线为红色警告。
+- **当前指向与火控瞄准点**：面板上画出每座炮塔**此刻的实际指向**（白色十字），
+  以及游戏火控算出的**瞄准点**（方框，含提前量/弹道解算 `Turret.aimVector`，不是单纯的目标位置）——
+  瞄准点在包线内为绿色，超出包线为红色警告。
 - **固定武器也能看懂**：没有炮塔的挂架显示 `0°`（固定前向），3D 里用最小可视尺寸标出方向。
-- **跟随原生 HUD 显隐**：暂停/设置界面、全屏地图、HUD 被隐藏时自动收起（`General.FollowGameHud` 可关）。
+- **跟随原生 HUD 显隐**：直接读取游戏用来开关 HUD 的 `FlightHud` Canvas——暂停/设置界面、全屏地图、
+  **orbit / flyby / free 等镜头模式**、设置里的 Hide UI（`PlayerSettings.cinematicMode`）都会一起收起
+  （`General.FollowGameHud` 可关）。
 - **全部可配置**：显示模式、半径、线宽、颜色、透明度、网格、面板位置/缩放/独立开关、语言（自动 / 英文 / 中文）、按键。
 - **不改游戏**：只读游戏状态。不修改武器数值、不发送网络包、不影响他人。
 
@@ -38,7 +41,7 @@
 
 ## 安装
 
-**已构建好的 DLL**：见 [Releases](https://github.com/Astervolans/NO-GimbalDisplay/releases)（`v1.3.0` 附带
+**已构建好的 DLL**：见 [Releases](https://github.com/Astervolans/NO-GimbalDisplay/releases)（`v1.4.0` 附带
 `GimbalDisplay.dll`）；也可以本地执行 `./build.ps1 -Deploy` 直接编译并安装。然后按下面第 2 步放置文件即可。
 
 1. 给 Nuclear Option 安装 **BepInEx 5（x64, Mono）**：
@@ -99,7 +102,7 @@
 | General | `ToggleKey` | `F7` | 显示/隐藏 |
 | General | `DumpKey` | `F9` | 输出诊断 |
 | General | `PanelKey` | `F6` | 只切换左下角二维面板（写入 `Panel.DrawPanel`） |
-| General | `FollowGameHud` | `true` | 跟随游戏原生 HUD 显隐：暂停/设置界面、全屏地图、HUD 关闭时一起隐藏 |
+| General | `FollowGameHud` | `true` | 跟随原生 HUD：暂停/设置、全屏地图、orbit/flyby 等镜头、Hide UI（cinematic）时一起隐藏 |
 | General | `Language` | `Auto` | `Auto` / `English` / `Chinese`（中文需要系统里装有中文字体，否则自动回退英文） |
 | General | `DumpOnStart` | `false` | 每次进入载具时自动 dump 一次 |
 | General | `VerboseLogging` | `false` | 重建/切换时写日志 |
@@ -110,14 +113,14 @@
 | Scope | `FallbackElevationMin` | `-10` | 同上（俯角） |
 | Scope | `FallbackElevationMax` | `60` | 同上（仰角） |
 | Overlay | `DrawOverlay` | `true` | 包线叠加层总开关 |
-| Overlay | `HudLinePixels` | `1.8` | 叠加层线宽（像素） |
+| Overlay | `HudLinePixels` | `2.4` | HUD 外边缘线宽（像素）；内嵌细边自动更细 |
 | Overlay | `ShowTurretOutlines` | `true` | 每座炮塔自己的包线（暗色） |
-| Overlay | `ShowGrid` | `true` | 方位/俯仰网格 |
+| Overlay | `ShowGrid` | `true` | 二维面板里的方位/俯仰网格（HUD 上不再画网格/填充） |
 | Overlay | `GridAzStep` / `GridElStep` | `30` | 网格间隔（度），0 = 关闭 |
 | Panel | `DrawPanel` | `true` | 左下角二维面板是否可见（`F6` 也可切换） |
 | Panel | `PanelScale` | `0.95` | 面板缩放（自动乘屏幕高度/1080） |
 | Panel | `PanelCenterX` / `PanelCenterY` | `0.12` / `0.16` | 面板**中心**在屏幕上的比例位置（0…1，X 从左、Y 从下） |
-| Panel | `ShowTargets` | `true` | 目标方位与「是否在包线内」 |
+| Panel | `ShowTargets` | `true` | 火控瞄准点方位与「是否在包线内」 |
 | Colors | `UnionColor` … `WarningColor` | 青蓝色系 | `r,g,b,a`（0–1）或 `#RRGGBBAA` |
 | Advanced | `ScanInterval` | `0.1` | 炮塔扫描间隔（秒） |
 
@@ -173,17 +176,32 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
 - **轮廓**：每个炮塔矩形的四条边——两条等方位弧（子午线）和两条等俯仰弧（小圆）——按 1° 采样；
   采样点若落在**另一座**炮塔内部则丢弃，剩下的连成若干条折线，即并集的外轮廓。
   完全相同（同挂架双联装）的炮塔只画一次；完全被包住的炮塔不会产生多余线条。
-- **网格**：方位/仰角等值弧被并集裁剪成若干段，形成叠加层的网格观感。
+- **HUD 双线外缘**：并集轮廓外圈按 2.4 px 加粗；再沿球面法向往**覆盖区域内**收 0.45°，
+  生成一条更细的内嵌线。内嵌方向由"探测点是否落在覆盖内"判断，凹角处取相邻边法向平均，
+  所以禁区（exclusion cone 挖出的洞）也会得到正确的内嵌边。
+- **网格**：只在二维面板里按方位/仰角网格绘制（HUD 上不画填充和网格）。
 
 ### 3. 渲染
 
 - 叠加层：屏幕空间 Canvas（`sortingOrder` 高于原生 HUD）+ 一个自绘 `MaskableGraphic`。
   每帧把包线折线按相机**姿态**做透视投影并裁剪到相机平面前方，再生成三角带；
   因此只跟随视角、没有位置视差，也不会出现在 MFD / 武器摄像头里。
+  线段宽度逐段存储：外缘粗、内嵌边细。
 - 2D：IMGUI 面板 + 一张由并集栅格生成的 `Texture2D`（只在包线/配置变化时重建），
-  十字/方框标记每帧按当前指向绘制。面板以中心点定位、宽高由文本自动测量，中英文都不截断。
+  十字（当前指向）与方框（火控瞄准点）每帧更新。面板以中心点定位、宽高由文本自动测量，中英文都不截断。
 - 几何只在**炮塔集合、极限或炮塔座姿态变化**时重建（默认 10 Hz 扫描一次），每帧只更新指向标记，
   对帧率影响可以忽略。
+
+### 4. 与原生 HUD 同步
+
+游戏用 `FlightHud.EnableCanvas(bool)` 统一切换 HUD，它直接把 HUD Canvas 的 GameObject 关掉。
+只要 `General.FollowGameHud = true`，本模组就读取这个 Canvas 的实际状态，并叠加：
+
+- `PlayerSettings.cinematicMode`（设置里的 Hide UI / 电影模式）
+- `GameplayUI.GameIsPaused`（暂停 / 设置 / 排行榜）
+- `DynamicMap.mapMaximized`（全屏地图）
+
+因此 orbit、flyby、free、selection 等镜头以及设置界面里，叠加层和面板都不会再出现。
 
 ---
 
@@ -195,6 +213,8 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
   游戏若改版重命名字段，插件不会崩溃：日志会列出未绑定项，并可用 `Scope.Fallback*` 继续显示，
   随后更新别名列表即可。
 - **不含遮挡与视场**：只算"机械行程 + 射击锥"，不含建筑/机体遮挡、导引头视场、武器射程。
+- **火控瞄准点**：取自游戏已算好的 `Turret.aimVector`（只读，不会干扰火控）。没有解算结果时
+  （例如没有目标），面板只显示当前指向，不显示瞄准点。
 - **射击锥的节点**：锥轴取 `FiringCone.transform.forward` 在扫描时刻的方向（10 Hz）。若某个锥被挂在
   炮塔自身节点下、跟着炮塔一起转，它的禁区会随炮塔转动（最多滞后一个扫描周期）。
 - **固定武器**：没有炮塔的挂架没有"射界"可言，显示为 `0°`。
@@ -202,7 +222,7 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
   （配合能让你驾驶它们的模组）。
 - **多人游戏**：纯本地渲染，不存在同步问题；但如果你加入要求 mod 列表一致的服务器，请遵循其规则
   （本插件不修改版本号）。
-- **验证状态**：数学部分 396 项自动测试（含射击锥、无穷远投影、并集）；插件用游戏自带程序集编译通过；
+- **验证状态**：数学部分 405 项自动测试（含射击锥、无穷远投影、并集、内嵌边）；插件用游戏自带程序集编译通过；
   已在实机启动验证 BepInEx 能加载插件、极限与射击锥字段全部绑定成功、HUD 投影网格自检通过、没有异常。
   **进入任务后的显示效果仍需你实际飞一次**，首次使用建议按 `F9` 看一眼诊断输出（极限值是否合理、
   `cones=` 是否为 0）。
@@ -215,17 +235,18 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
    启动时应能看到：
 
    ```
-   [Info   :   BepInEx] Loading [Gimbal Display 1.3.0]
+   [Info   :   BepInEx] Loading [Gimbal Display 1.4.0]
    [Info   :Gimbal Display] UI language: Chinese (mode=Auto, systemLanguage=ChineseSimplified, culture=zh-CN)
    [Info   :Gimbal Display] HUD projection ready (self-test vertices: 4)
-   [Info   :Gimbal Display] Gimbal Display 1.3.0 loaded. Game fields: ok
+   [Info   :Gimbal Display] Gimbal Display 1.4.0 loaded. Game fields: ok
    ```
 
 2. **面板完全不出现**
    - `Game fields: not all bound` → 查看紧跟的 `Could not bind game field:` 警告；
    - 按 `F7` 确认没有被隐藏；确认 `General.Enabled = true`；
    - 确认 `Scope.Source`：`Player` 需要你正在驾驶飞机。
-3. **看不到包线、面板却在** → 检查 `Overlay.DrawOverlay`；若在菜单里看不到是正常的（`General.FollowGameHud`）。
+3. **看不到包线、面板却在** → 检查 `Overlay.DrawOverlay`；游戏原生 HUD 隐藏时（暂停/设置、全屏地图、
+   orbit/flyby 镜头、`PlayerSettings.cinematicMode`）看不到是**设计行为**（`General.FollowGameHud` 可关）。
 4. **极限值看起来不对** → 按 `F9`，把日志里的 dump 段（每座炮塔的 `limits=` / `fromGame=`）发出来。
 5. **中文显示成方块** → 系统缺少 CJK 字体，日志会提示并回退英文；可在 `Language` 手动改成 `English`。
 
@@ -235,11 +256,12 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
 === GimbalDisplay diagnostic dump ===
 unit: AH-99 Tarantula(Clone)  unitName: AH-99 Tarantula  disabled: False
 weapon: 30mm Turret  mode: Auto  source: Player  overlay: True
+hud visibility: visible=True paused=False cinematic=False map=False hudCanvas=True flightCanvas=True
 weapon stations: 3
   [0] 30mm Turret  turrets=1  <selected>
   [1] AGM-1  turrets=0
 turret snapshots: 1
-  [0] Turret parent=Hardpoint_Chin limits=+/-120 az, -60..20 el fromGame=True frameError=0 ...
+  [0] Turret parent=Hardpoint_Chin limits=+/-120 az, -60..20 el fromGame=True frameError=0 cones=1 fc-aimpoint=2400m
 ```
 
 ---
@@ -250,7 +272,7 @@ turret snapshots: 1
 （编译时引用游戏自带的 `Assembly-CSharp.dll`、UnityEngine 模块和 `BepInEx.dll`）。
 
 ```powershell
-# 1) 完全不进游戏、也不需要游戏本体：核心数学 396 项 + 编译检查（Unity 2021.3 API + 类型桩）
+# 1) 完全不进游戏、也不需要游戏本体：核心数学 405 项 + 编译检查（Unity 2021.3 API + 类型桩）
 ./build.ps1 -Check
 
 # 2) 构建并部署（自动从注册表/Steam 库目录找到游戏，复制到 BepInEx/plugins/GimbalDisplay）
@@ -303,3 +325,4 @@ union in vehicle space, projects it at infinity as a HUD overlay plus a compact 
 live pointing direction and whether the current target is inside the envelope. Nothing is modified
 server-side; the mod is read-only. Build with `./build.ps1 -Deploy`; `./build.ps1 -Check` runs the
 geometry test-suite and a compile check that does not need the game installed.
+

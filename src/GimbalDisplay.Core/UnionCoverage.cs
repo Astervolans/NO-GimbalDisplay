@@ -343,6 +343,98 @@ namespace GimbalDisplay.Core
         }
 
         /// <summary>
+        /// A slightly smaller copy of the union silhouette, offset towards the covered side.
+        /// Used to draw the HUD's "thick outer edge, thin inner edge" style.
+        /// </summary>
+        public List<Polyline> BuildUnionInnerOutline(float radius, float stepDegrees = 1f, float insetDegrees = 0.45f)
+        {
+            var result = new List<Polyline>(16);
+            if (insetDegrees <= 0.01f) return result;
+
+            double inset = insetDegrees * Math.PI / 180.0;
+            const float probe = 0.02f; // ~1.1 degrees, enough to tell inside from outside
+
+            List<Polyline> outer = BuildUnionOutline(1f, stepDegrees);
+            for (int l = 0; l < outer.Count; l++)
+            {
+                Polyline line = outer[l];
+                int count = line.Points.Count;
+                if (count < 2) continue;
+
+                // One inward direction per vertex, accumulated from its adjacent segments and
+                // then averaged, so corners bend instead of breaking the inset line.
+                var directions = new Vec3[count];
+                var hasDirection = new bool[count];
+                for (int i = 0; i + 1 < count; i++)
+                {
+                    Vec3 a = line.Points[i].Normalized;
+                    Vec3 b = line.Points[i + 1].Normalized;
+
+                    Vec3 normal = Vec3.Cross(a, b);
+                    if (normal.SqrLength < 1e-10f) continue;
+                    normal = normal.Normalized;
+
+                    Vec3 middle = (a + b).Normalized;
+                    float cosProbe = (float)Math.Cos(probe);
+                    float sinProbe = (float)Math.Sin(probe);
+                    Vec3 positive = (middle * cosProbe + normal * sinProbe).Normalized;
+                    Vec3 negative = (middle * cosProbe - normal * sinProbe).Normalized;
+
+                    bool plusInside = ContainsHullDirection(positive, -0.2f);
+                    bool minusInside = ContainsHullDirection(negative, -0.2f);
+                    if (!plusInside && !minusInside) continue;
+
+                    Vec3 inward = plusInside ? normal : -normal;
+                    directions[i] += inward;
+                    directions[i + 1] += inward;
+                    hasDirection[i] = true;
+                    hasDirection[i + 1] = true;
+                }
+
+                var run = new Polyline(count);
+                for (int i = 0; i < count; i++)
+                {
+                    Vec3 a = line.Points[i].Normalized;
+                    Vec3 direction = hasDirection[i] ? directions[i].Normalized : Vec3.Zero;
+                    Vec3 perpendicular = direction - a * Vec3.Dot(direction, a);
+                    if (perpendicular.SqrLength < 1e-8f)
+                    {
+                        if (run.IsDrawable) result.Add(run);
+                        run = new Polyline(count);
+                        continue;
+                    }
+
+                    perpendicular = perpendicular.Normalized;
+                    Vec3 point = a;
+                    bool inside = false;
+                    for (int attempt = 0; attempt < 4; attempt++)
+                    {
+                        double scaled = inset / (1 << attempt);
+                        point = (a * (float)Math.Cos(scaled) + perpendicular * (float)Math.Sin(scaled)).Normalized;
+                        if (ContainsHullDirection(point, -0.02f))
+                        {
+                            inside = true;
+                            break;
+                        }
+                    }
+
+                    if (!inside)
+                    {
+                        if (run.IsDrawable) result.Add(run);
+                        run = new Polyline(count);
+                        continue;
+                    }
+
+                    run.Add(point * radius);
+                }
+
+                if (run.IsDrawable) result.Add(run);
+            }
+
+            return result;
+        }
+
+        /// <summary>
         /// Azimuth meridians and elevation parallels clipped to the union, i.e. the
         /// classic "coverage dome" wireframe. Runs are split where they leave the union.
         /// </summary>

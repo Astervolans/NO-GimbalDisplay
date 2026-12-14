@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.0
+
+- **修复可见性**：改用游戏真正用来开关 HUD 的 `FlightHud` Canvas（`FlightHud.EnableCanvas`），并叠加
+  `PlayerSettings.cinematicMode`（设置里的 Hide UI）。现在暂停/设置界面、全屏地图、**orbit / flyby / free /
+  selection 镜头**、以及 Hide UI 时，叠加层与面板都会隐藏；正常飞行时不再被误隐藏。
+- **改变内容**：面板不再画原始目标位置，改为画游戏火控算出的**瞄准点**（只读 `Turret.aimVector`，
+  含提前量与弹道解算、并已应用射击锥钳制），并给出距离与"是否在包线内"。
+- **HUD 样式**：删除填充与网格；改为**粗外缘 + 内侧细边**（沿球面法向收 0.45°，凹角处取相邻边平均），
+  颜色改为绿色。二维面板保留填充与网格，同样改为绿色。
+- 旧配置里的蓝色默认值会自动迁移为绿色（只有仍是旧默认值时才改，自定义颜色不受影响）；`HudLinePixels` 默认 2.4。
+- 诊断 dump 的 `hud visibility` 行改为打印 `paused/cinematic/map/hudCanvas/flightCanvas`。
+
 ## 1.3.0
 
 - **移除**世界空间穹顶（`Dome.Mode`/`Radius`/`VerticalOffset`/`LineWidth`/`FillOpacity` 及相关 `LineRenderer`/URP 材质代码），

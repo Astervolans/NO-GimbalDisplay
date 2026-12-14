@@ -273,12 +273,12 @@ namespace GimbalDisplay
             for (int i = 0; i < _snapshots.Count; i++)
             {
                 TurretSnapshot snapshot = _snapshots[i];
-                if (snapshot == null || !snapshot.TargetValid) continue;
+                if (snapshot == null || !snapshot.AimPointValid) continue;
 
-                bool covered = _coverage != null && _coverage.ContainsHullDirection(ToCore(snapshot.TargetDirection));
+                bool covered = _coverage != null && _coverage.ContainsHullDirection(ToCore(snapshot.AimPointDirection));
                 targetColor = covered ? config.ColorAccent : config.ColorWarning;
-                target = Localization.T("TGT ", "目标 ")
-                         + FormatDistance(snapshot.TargetDistance) + "  "
+                target = Localization.T("AIMPOINT ", "瞄准点 ")
+                         + FormatDistance(snapshot.AimPointDistance) + "  "
                          + (covered ? Localization.T("IN ARC", "包线内") : Localization.T("OUT OF ARC", "超出包线"));
                 return;
             }
@@ -298,12 +298,12 @@ namespace GimbalDisplay
                 Vector2 point = PlotPoint(plotRect, azimuth, elevation);
                 DrawCross(point, 7f * scale, Mathf.Max(1f, scale), aimColor);
 
-                if (!config.ShowTargets.Value || !snapshot.TargetValid) continue;
+                if (!config.ShowTargets.Value || !snapshot.AimPointValid) continue;
 
-                UnionCoverage.AnglesFromDirection(ToCore(snapshot.TargetDirection), out float targetAzimuth, out float targetElevation);
-                bool covered = _coverage != null && _coverage.ContainsHullDirection(ToCore(snapshot.TargetDirection));
-                Vector2 targetPoint = PlotPoint(plotRect, targetAzimuth, targetElevation);
-                DrawDiamond(targetPoint, 5f * scale, Mathf.Max(1f, scale), covered ? config.ColorAccent : config.ColorWarning);
+                UnionCoverage.AnglesFromDirection(ToCore(snapshot.AimPointDirection), out float aimAzimuth, out float aimElevation);
+                bool covered = _coverage != null && _coverage.ContainsHullDirection(ToCore(snapshot.AimPointDirection));
+                Vector2 aimPoint = PlotPoint(plotRect, aimAzimuth, aimElevation);
+                DrawDiamond(aimPoint, 5f * scale, Mathf.Max(1f, scale), covered ? config.ColorAccent : config.ColorWarning);
             }
         }
 

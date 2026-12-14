@@ -22,12 +22,10 @@ namespace GimbalDisplay
         private CoverageGeometry _geometry;
         private readonly HudProjector _projector = new HudProjector();
 
-        private Color _unionColor = new Color(0.42f, 0.92f, 0.98f, 0.95f);
-        private Color _turretColor = new Color(0.30f, 0.68f, 0.86f, 0.55f);
-        private Color _gridColor = new Color(0.32f, 0.74f, 0.90f, 0.20f);
-        private float _linePixels = 1.8f;
+        private Color _unionColor = new Color(0.36f, 1f, 0.48f, 0.95f);
+        private Color _turretColor = new Color(0.28f, 0.72f, 0.38f, 0.55f);
+        private float _linePixels = 2.4f;
         private bool _showTurretOutlines = true;
-        private bool _showGrid = true;
 
         private bool _dirty = true;
         private Quaternion _lastHullRotation;
@@ -90,15 +88,12 @@ namespace GimbalDisplay
             }
         }
 
-        public void SetStyle(Color union, Color turret, Color grid, float linePixels,
-            bool showTurretOutlines, bool showGrid)
+        public void SetStyle(Color union, Color turret, float linePixels, bool showTurretOutlines)
         {
             _unionColor = union;
             _turretColor = turret;
-            _gridColor = grid;
             _linePixels = Mathf.Clamp(linePixels, 0.5f, 8f);
             _showTurretOutlines = showTurretOutlines;
-            _showGrid = showGrid;
             _dirty = true;
         }
 
@@ -162,24 +157,23 @@ namespace GimbalDisplay
                 ToCore(cameraRotation * Vector3.up),
                 ToCore(cameraRotation * Vector3.forward));
 
-            _graphic.Thickness = _linePixels;
             _graphic.Clear();
 
-            AppendLines(_geometry.Union, _unionColor, hullRotation);
+            // Thick silhouette plus a thin, slightly inset sibling: the HUD "double edge" style.
+            AppendLines(_geometry.Union, _unionColor, hullRotation, _linePixels);
+            Color innerColor = _unionColor;
+            innerColor.a *= 0.85f;
+            AppendLines(_geometry.UnionInner, innerColor, hullRotation, Mathf.Max(0.8f, _linePixels * 0.4f));
+
             if (_showTurretOutlines)
             {
-                AppendLines(_geometry.TurretOutlines, _turretColor, hullRotation);
-            }
-
-            if (_showGrid)
-            {
-                AppendLines(_geometry.Grid, _gridColor, hullRotation);
+                AppendLines(_geometry.TurretOutlines, _turretColor, hullRotation, Mathf.Max(0.6f, _linePixels * 0.45f));
             }
 
             _graphic.SetVerticesDirty();
         }
 
-        private void AppendLines(List<Polyline> polylines, Color color, Quaternion hullRotation)
+        private void AppendLines(List<Polyline> polylines, Color color, Quaternion hullRotation, float width)
         {
             Color32 vertexColor = color;
 
@@ -200,7 +194,7 @@ namespace GimbalDisplay
 
                     if (!_projector.ProjectSegment(a, b, out Vec2 start, out Vec2 end)) continue;
 
-                    _graphic.AddLine(new Vector2(start.X, start.Y), new Vector2(end.X, end.Y), vertexColor);
+                    _graphic.AddLine(new Vector2(start.X, start.Y), new Vector2(end.X, end.Y), vertexColor, width);
                 }
             }
         }
@@ -273,20 +267,19 @@ namespace GimbalDisplay
             public Vector2 A;
             public Vector2 B;
             public Color32 Color;
+            public float Width;
         }
 
         private readonly List<Segment> _segments = new List<Segment>(4096);
-
-        internal float Thickness = 1.8f;
 
         internal void Clear()
         {
             _segments.Clear();
         }
 
-        internal void AddLine(Vector2 a, Vector2 b, Color32 color)
+        internal void AddLine(Vector2 a, Vector2 b, Color32 color, float width)
         {
-            _segments.Add(new Segment { A = a, B = b, Color = color });
+            _segments.Add(new Segment { A = a, B = b, Color = color, Width = width });
         }
 
         /// <summary>
@@ -297,8 +290,14 @@ namespace GimbalDisplay
         {
             var backup = new List<Segment>(_segments);
             _segments.Clear();
-            _segments.Add(new Segment { A = new Vector2(10f, 10f), B = new Vector2(120f, 60f), Color = Color.white });
-            _segments.Add(new Segment { A = new Vector2(40f, 40f), B = new Vector2(40f, 40f), Color = Color.white });
+            _segments.Add(new Segment
+            {
+                A = new Vector2(10f, 10f), B = new Vector2(120f, 60f), Color = Color.white, Width = 2f,
+            });
+            _segments.Add(new Segment
+            {
+                A = new Vector2(40f, 40f), B = new Vector2(40f, 40f), Color = Color.white, Width = 2f,
+            });
 
             var helper = new VertexHelper();
             try
@@ -318,7 +317,6 @@ namespace GimbalDisplay
         {
             vertexHelper.Clear();
 
-            float halfWidth = Mathf.Max(0.4f, Thickness) * 0.5f;
             for (int i = 0; i < _segments.Count; i++)
             {
                 Segment segment = _segments[i];
@@ -326,6 +324,7 @@ namespace GimbalDisplay
                 float length = delta.magnitude;
                 if (length < 1e-3f) continue;
 
+                float halfWidth = Mathf.Max(0.4f, segment.Width) * 0.5f;
                 var normal = new Vector2(-delta.y, delta.x) * (halfWidth / length);
 
                 int index = vertexHelper.currentVertCount;
@@ -339,4 +338,3 @@ namespace GimbalDisplay
         }
     }
 }
-

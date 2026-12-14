@@ -22,12 +22,12 @@ FONT_BOLD = Path(r"C:\Windows\Fonts\consolab.ttf")
 
 BG = (7, 12, 16)
 PANEL_BG = (4, 11, 15, 214)
-ACCENT = (140, 242, 255)
-TEXT = (188, 214, 224)
-DIM = (110, 140, 152)
-FILL = (56, 158, 230, 128)
-EDGE = (107, 235, 250, 255)
-GRID = (82, 189, 230, 170)
+ACCENT = (140, 255, 168)
+TEXT = (188, 232, 198)
+DIM = (110, 160, 126)
+FILL = (46, 158, 66, 128)
+EDGE = (92, 255, 122, 255)
+GRID = (66, 173, 82, 170)
 
 
 def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
@@ -108,7 +108,7 @@ def draw_panel(scale: float = 2.0) -> Image.Image:
     envelope = "AZ 255\u00b0    EL -60\u00b0...+30\u00b0"
     limits = "1 \u00b1120 -60..20    2 \u00b145 -5..30"
     aim = "AIM 038\u00b0 +02\u00b0"
-    target = "TGT 2.4 km  IN ARC"
+    target = "AIMPOINT 2.4 km  IN ARC"
 
     content_w = max(
         plot_w * scale,
@@ -168,11 +168,11 @@ def draw_panel(scale: float = 2.0) -> Image.Image:
 
     y = (pad * 0.55 + title_h + gap + plot_h + gap) * scale
     lines = [
-        (weapon, text_font, text_h, (198, 232, 240)),
-        (envelope, text_font, text_h, (170, 214, 226)),
-        (limits, small_font, small_h, (150, 190, 204)),
-        (aim, small_font, small_h, (190, 232, 240)),
-        (target, small_font, small_h, (150, 245, 255)),
+        (weapon, text_font, text_h, (188, 232, 198)),
+        (envelope, text_font, text_h, (170, 226, 186)),
+        (limits, small_font, small_h, (146, 200, 158)),
+        (aim, small_font, small_h, (180, 245, 196)),
+        (target, small_font, small_h, (140, 255, 170)),
     ]
     for text, fnt, box_h, color in lines:
         draw.text((x, y + (box_h * scale - fnt.size) * 0.35), text, font=fnt, fill=color)
@@ -194,7 +194,7 @@ def compose_panel() -> Image.Image:
             color = (int(28 + 18 * (1 - t)), int(38 + 20 * (1 - t)), int(30 + 14 * (1 - t)))
         draw.line([0, row, 720, row], fill=color)
 
-    draw.text((30, 20), "Nuclear Option  \u00b7  Gimbal Display 1.3.0", font=font(20), fill=(120, 150, 160))
+    draw.text((30, 20), "Nuclear Option  \u00b7  Gimbal Display 1.4.0", font=font(20), fill=(120, 150, 160))
     draw.text((30, 48), "HUD panel, centred at PanelCenterX/Y = 0.12 / 0.16", font=font(17), fill=(96, 128, 140))
 
     panel = draw_panel()
@@ -203,25 +203,27 @@ def compose_panel() -> Image.Image:
     return canvas
 
 
-# ------------------------------------------------------------------ dome preview
+# ------------------------------------------------------------------ HUD preview
 
 
-def load_dome() -> list[list[tuple[float, float, float]]]:
-    polylines: list[list[tuple[float, float, float]]] = []
+def load_hud_lines() -> list[tuple[str, list[tuple[float, float, float]]]]:
+    groups: list[tuple[str, list[tuple[float, float, float]]]] = []
     current: list[tuple[float, float, float]] = []
+    role = "union"
     with open(PREVIEW / "dome.csv", newline="", encoding="ascii") as handle:
         for line in handle:
             line = line.strip()
             if not line or line.startswith("#"):
                 if current:
-                    polylines.append(current)
+                    groups.append((role, current))
                     current = []
                 continue
-            x, y, z = (float(value) for value in line.split(","))
+            role, x, y, z = line.split(";")
+            x, y, z = float(x), float(y), float(z)
             current.append((x, y, z))
     if current:
-        polylines.append(current)
-    return polylines
+        groups.append((role, current))
+    return groups
 
 
 def project(point, yaw, pitch, distance, scale, centre):
@@ -255,8 +257,8 @@ def compose_hud_projection() -> Image.Image:
     draw.line([0, horizon, width, horizon], fill=(70, 96, 108), width=2)
 
     yaw = math.radians(0.0)
-    pitch = math.radians(18.0)
-    fov_y = 62.0
+    pitch = math.radians(10.0)
+    fov_y = 72.0
     tan_half = math.tan(math.radians(fov_y * 0.5))
     aspect = width / height
 
@@ -281,11 +283,15 @@ def compose_hud_projection() -> Image.Image:
         ndc_y = (dot(direction, up) / z) / tan_half
         return ((ndc_x * 0.5 + 0.5) * width, (1 - (ndc_y * 0.5 + 0.5)) * height)
 
-    for polyline in load_dome():
+    for role, polyline in load_hud_lines():
         points = [project(point) for point in polyline]
         points = [point for point in points if point]
-        if len(points) > 1:
-            draw.line(points, fill=(96, 226, 246), width=2, joint="curve")
+        if len(points) <= 1:
+            continue
+        if role == "inner":
+            draw.line(points, fill=(120, 255, 150, 220), width=1, joint="curve")
+        else:
+            draw.line(points, fill=(92, 255, 122), width=3, joint="curve")
 
     # Centre reference and roll horizon ticks.
     draw.line([width / 2 - 14, height / 2, width / 2 + 14, height / 2], fill=(220, 240, 245), width=2)
@@ -295,10 +301,10 @@ def compose_hud_projection() -> Image.Image:
     plate = Image.new("RGB", (760, 104), (6, 12, 16))
     canvas.paste(plate, (24, 20))
     draw.rectangle([24, 20, 24 + 759, 20 + 103], outline=(40, 62, 70))
-    draw.text((40, 32), "Nuclear Option  \u00b7  Gimbal Display 1.0.0  \u00b7  Dome.Mode = Hud", font=font(22),
+    draw.text((40, 32), "Nuclear Option  \u00b7  Gimbal Display 1.4.0", font=font(22),
               fill=(120, 150, 160))
-    draw.text((40, 64), "Envelope projected at infinity like the game's HUD: directions only,\n"
-                        "so it does not move with the airframe's position.",
+    draw.text((40, 64), "HUD overlay: thick green silhouette with a thin inset edge, no fill or grid.\n"
+                        "Projected at infinity, so it does not move with the airframe's position.",
               font=font(19), fill=(140, 172, 182), spacing=6)
     return canvas
 
@@ -312,3 +318,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

@@ -33,6 +33,7 @@ namespace GimbalDisplay.Core.Tests
             TestDegenerateLimits();
             TestHudProjection();
             TestFiringCones();
+            TestInnerOutline();
 
             RenderAscii("Helicopter chin turret (yaw +/-120, elevation -60..+20)",
                 BuildChinTurret(), 100, 26);
@@ -44,7 +45,7 @@ namespace GimbalDisplay.Core.Tests
             string outputDir = Path.Combine(AppContext.BaseDirectory, "preview");
             Directory.CreateDirectory(outputDir);
             WriteMaskPgm(Path.Combine(outputDir, "coverage.pgm"), BuildUnionScenario(), 480, 240);
-            WriteDomeCsv(Path.Combine(outputDir, "dome.csv"), BuildDomeShowcase(), 8f);
+            WriteDomeCsv(Path.Combine(outputDir, "dome.csv"), BuildDomeShowcase());
 
             Console.WriteLine();
             Console.WriteLine("passed: " + _passed + "  failed: " + _failed);
@@ -92,8 +93,8 @@ namespace GimbalDisplay.Core.Tests
         {
             var frame = new TurretFrame(new Vec3(0f, 0f, -1f), Vec3.Up, Vec3.Right);
             return new UnionCoverage(
-                new TurretSpec("nose turret", new TurretLimits(70f, -15f, 70f), TurretFrame.Identity),
-                new TurretSpec("starboard sponson", new TurretLimits(40f, -5f, 35f), frame));
+                new TurretSpec("nose turret", new TurretLimits(45f, -15f, 35f), TurretFrame.Identity),
+                new TurretSpec("starboard sponson", new TurretLimits(30f, -5f, 25f), frame));
         }
 
         // ------------------------------------------------------------------ tests
@@ -404,6 +405,68 @@ namespace GimbalDisplay.Core.Tests
             Check("cone: full-sphere inclusion is ignored", trivial.ContainsAzEl(120f, 40f));
         }
 
+        private static void TestInnerOutline()
+        {
+            UnionCoverage coverage = BuildUnionScenario();
+            List<Polyline> inner = coverage.BuildUnionInnerOutline(1f, 1f, 0.45f);
+            Check("inner outline exists", inner.Count > 0);
+
+            bool allInside = true;
+            int points = 0;
+            foreach (Polyline line in inner)
+            {
+                Check("inner outline run is drawable", line.Points.Count >= 2);
+                foreach (Vec3 point in line.Points)
+                {
+                    points++;
+                    if (!coverage.ContainsHullDirection(point, -0.02f)) allInside = false;
+                    if (Math.Abs(point.Length - 1f) > 1e-3f) allInside = false;
+                }
+            }
+
+            Check("inner outline lies strictly inside the envelope (" + points + " points)", allInside);
+
+            // The inset must be close to the outer edge: 0.45 degrees, well under 2 degrees.
+            List<Polyline> outer = coverage.BuildUnionOutline(1f, 1f);
+            float maxDistance = 0f;
+            foreach (Polyline line in inner)
+            {
+                foreach (Vec3 point in line.Points)
+                {
+                    float nearest = float.MaxValue;
+                    foreach (Polyline boundary in outer)
+                    {
+                        foreach (Vec3 candidate in boundary.Points)
+                        {
+                            float angle = FiringConeSpec.AngleDegrees(point, candidate);
+                            if (angle < nearest) nearest = angle;
+                        }
+                    }
+
+                    if (nearest > maxDistance) maxDistance = nearest;
+                }
+            }
+
+            Check("inner outline hugs the outer edge (" + maxDistance.ToString("0.##") + " deg)",
+                maxDistance > 0.1f && maxDistance < 1.6f);
+
+            // A keep-out hole also gets a (thin) inner edge on the covered side.
+            var holed = new UnionCoverage(new TurretSpec("mg", new TurretLimits(180f, -40f, 70f), TurretFrame.Identity,
+                new[] { new FiringConeSpec(Vec3.Forward, 25f, true) }));
+            List<Polyline> holedInner = holed.BuildUnionInnerOutline(1f, 1.5f, 0.45f);
+            Check("hole boundary produces an inner edge", holedInner.Count > 0);
+            bool holeInside = true;
+            foreach (Polyline line in holedInner)
+            {
+                foreach (Vec3 point in line.Points)
+                {
+                    if (!holed.ContainsHullDirection(point, -0.02f)) holeInside = false;
+                }
+            }
+
+            Check("hole inner edge stays in the covered area", holeInside);
+        }
+
         // ------------------------------------------------------------------ output
 
         private static void RenderAscii(string title, UnionCoverage coverage, int width, int height)
@@ -450,28 +513,36 @@ namespace GimbalDisplay.Core.Tests
             Console.WriteLine("wrote " + path);
         }
 
-        private static void WriteDomeCsv(string path, UnionCoverage coverage, float radius)
+        private static void WriteDomeCsv(string path, UnionCoverage coverage)
         {
             using var writer = new StreamWriter(path, false, Encoding.ASCII);
-            writer.WriteLine("# x,y,z polylines of the coverage dome; blank line separates polylines");
+            writer.WriteLine("# role;x;y;z unit directions, blank line separates polylines");
 
-            var polylines = new List<Polyline>();
-            polylines.AddRange(coverage.BuildUnionOutline(radius, 1f));
-            polylines.AddRange(coverage.BuildGridArcs(radius * 0.999f, 30f, 30f));
-
-            foreach (Polyline polyline in polylines)
+            var groups = new (string Role, List<Polyline> Lines)[]
             {
-                foreach (Vec3 point in polyline.Points)
-                {
-                    writer.WriteLine(point.X.ToString("0.####", CultureInfo.InvariantCulture) + ","
-                                     + point.Y.ToString("0.####", CultureInfo.InvariantCulture) + ","
-                                     + point.Z.ToString("0.####", CultureInfo.InvariantCulture));
-                }
+                ("union", coverage.BuildUnionOutline(1f, 1f)),
+                ("inner", coverage.BuildUnionInnerOutline(1f, 1f, 0.45f)),
+            };
 
-                writer.WriteLine();
+            int total = 0;
+            foreach ((string role, List<Polyline> lines) in groups)
+            {
+                foreach (Polyline polyline in lines)
+                {
+                    foreach (Vec3 point in polyline.Points)
+                    {
+                        writer.WriteLine(role + ";"
+                                         + point.X.ToString("0.####", CultureInfo.InvariantCulture) + ";"
+                                         + point.Y.ToString("0.####", CultureInfo.InvariantCulture) + ";"
+                                         + point.Z.ToString("0.####", CultureInfo.InvariantCulture));
+                    }
+
+                    writer.WriteLine();
+                    total++;
+                }
             }
 
-            Console.WriteLine("wrote " + path + " (" + polylines.Count + " polylines)");
+            Console.WriteLine("wrote " + path + " (" + total + " polylines)");
         }
 
         // ------------------------------------------------------------------ harness
