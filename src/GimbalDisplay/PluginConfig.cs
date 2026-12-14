@@ -93,7 +93,7 @@ namespace GimbalDisplay
 
             DrawOverlay = Bind(file, "Overlay", "DrawOverlay", true,
                 "Draw the coverage envelope as a HUD projection at infinity.");
-            HudLinePixels = Bind(file, "Overlay", "HudLinePixels", 2.4f,
+            HudLinePixels = Bind(file, "Overlay", "HudLinePixels", 8f,
                 new ConfigDescription("Line thickness in pixels for the HUD (infinity) projection.",
                     new AcceptableValueRange<float>(0.5f, 8f)));
             Opacity = Bind(file, "Overlay", "Opacity", 1f,
@@ -102,7 +102,7 @@ namespace GimbalDisplay
             SoftEdges = Bind(file, "Overlay", "SoftEdges", true,
                 "Fade the long edges of every HUD line (vertex gradient). This is what softens the " +
                 "lines, because overlay canvases do not receive the game's MSAA.");
-            ShowTurretOutlines = Bind(file, "Overlay", "ShowTurretOutlines", true,
+            ShowTurretOutlines = Bind(file, "Overlay", "ShowTurretOutlines", false,
                 "Draw each turret's own envelope outline in a dimmer colour.");
             ShowGrid = Bind(file, "Overlay", "ShowGrid", true,
                 "Draw the reference azimuth / elevation grid in the 2D panel plot (45 degrees by default).");
@@ -113,12 +113,12 @@ namespace GimbalDisplay
 
             DrawPanel = Bind(file, "Panel", "DrawPanel", true,
                 "Draw the 2D azimuth / elevation plot.");
-            PanelScale = Bind(file, "Panel", "PanelScale", 0.95f,
+            PanelScale = Bind(file, "Panel", "PanelScale", 0.81f,
                 new ConfigDescription("Scale of the HUD panel.", new AcceptableValueRange<float>(0.5f, 2f)));
-            PanelCenterX = Bind(file, "Panel", "PanelCenterX", 0.12f,
+            PanelCenterX = Bind(file, "Panel", "PanelCenterX", 0.4977f,
                 new ConfigDescription("Horizontal position of the panel centre, 0 = left edge, 1 = right edge.",
                     new AcceptableValueRange<float>(0f, 1f)));
-            PanelCenterY = Bind(file, "Panel", "PanelCenterY", 0.16f,
+            PanelCenterY = Bind(file, "Panel", "PanelCenterY", 0.0704f,
                 new ConfigDescription("Vertical position of the panel centre, 0 = bottom edge, 1 = top edge.",
                     new AcceptableValueRange<float>(0f, 1f)));
             ShowTargets = Bind(file, "Panel", "ShowTargets", true,
@@ -173,9 +173,27 @@ namespace GimbalDisplay
                 changed = true;
             }
 
-            if (Math.Abs(HudLinePixels.Value - 1.8f) < 0.001f)
+            if (Math.Abs(HudLinePixels.Value - 1.8f) < 0.001f || Math.Abs(HudLinePixels.Value - 2.4f) < 0.001f)
             {
-                HudLinePixels.Value = 2.4f;
+                HudLinePixels.Value = 8f;
+                changed = true;
+            }
+
+            if (Math.Abs(PanelScale.Value - 0.95f) < 0.001f)
+            {
+                PanelScale.Value = 0.81f;
+                changed = true;
+            }
+
+            if (Math.Abs(PanelCenterX.Value - 0.12f) < 0.001f)
+            {
+                PanelCenterX.Value = 0.4977f;
+                changed = true;
+            }
+
+            if (Math.Abs(PanelCenterY.Value - 0.16f) < 0.001f)
+            {
+                PanelCenterY.Value = 0.0704f;
                 changed = true;
             }
 
@@ -360,6 +378,7 @@ namespace GimbalDisplay
         }
     }
 }
+
 
 
 

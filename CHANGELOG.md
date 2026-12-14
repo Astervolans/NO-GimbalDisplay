@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.1 (build 12)
+
+- **删除机头指向符号**（W 标记及之前的菱形/文字）：面板只保留纯 45° 参考网格，机头 0° 轴
+  作为普通网格线存在。
+- **外观默认值改为当前配置**：`HudLinePixels = 8`、`ShowTurretOutlines = false`、
+`PanelScale = 0.81`、`PanelCenterX/Y = 0.4977 / 0.0704`、`LineColor = 0,1,0,1`、
+  网格 45°（`ShowGrid = true`）；旧默认值（2.4/0.95/0.12/0.16/30°）自动迁移。
+- **发布方式**：只保留一个新的 GitHub Release，附件为一个压缩包 `NO-GimbalDisplay.zip`，
+  解压后仅含 `GimbalDisplay.dll`；旧 release 已删除。
+
 ## 0.0.1 (build 11)
 
 - **机头标记改为 W 形飞机基准符号**（不再显示 NOSE / 机头文字与菱形）。
