@@ -49,7 +49,7 @@
 
 ## 安装
 
-**已构建好的 DLL**：见 [Releases](https://github.com/Astervolans/NO-GimbalDisplay/releases)（`v0.0.1-10` 附带
+**已构建好的 DLL**：见 [Releases](https://github.com/Astervolans/NO-GimbalDisplay/releases)（`v0.0.1-11` 附带
 `GimbalDisplay.dll`）；也可以本地执行 `./build.ps1 -Deploy` 直接编译并安装。然后按下面第 2 步放置文件即可。
 
 1. 给 Nuclear Option 安装 **BepInEx 5（x64, Mono）**：
@@ -212,7 +212,7 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
     上直接生效；`Overlay.Opacity` 缩放 RGB（Additive 下 alpha 不起作用）；
   - `Advanced.OverlayTest` 会用两个测试画布（线条在下、半透明红块在上）截图验证混合与排序。
 - 2D：IMGUI 面板 + 一张由并集栅格生成的 `Texture2D`（只在包线/配置变化时重建）；
-  面板不再显示任何角度数字，改为 **45° 参考网格**（45°/90°/135° 等）与**机头指向标记**（方位 0 / 俯仰 0，菱形 + NOSE/机头）；
+  面板不再显示任何角度数字，改为 **45° 参考网格**（45°/90°/135° 等）与**机头指向符号**（方位 0 / 俯仰 0，W 形飞机基准符号）；
   白十字是每座炮塔当前指向，方框是火控瞄准点，每帧更新。面板以中心点定位、宽高由文本自动测量，中英文都不截断。
 - 几何只在**炮塔集合、极限或炮塔座姿态变化**时重建（默认 10 Hz 扫描一次），每帧只更新指向标记，
   对帧率影响可以忽略。
@@ -260,11 +260,11 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
    启动时应能看到：
 
    ```
-   [Info   :   BepInEx] Loading [Gimbal Display 0.0.1.10]
+   [Info   :   BepInEx] Loading [Gimbal Display 0.0.1.11]
    [Info   :Gimbal Display] UI language: Chinese (mode=Auto, systemLanguage=ChineseSimplified, culture=zh-CN)
    [Info   :Gimbal Display] Overlay shader: Hidden/Internal-Colored (additive)
    [Info   :Gimbal Display] HUD overlay ready (shader: Hidden/Internal-Colored (additive), blend: Additive, soft edges: on, self-test vertices: 15)
-   [Info   :Gimbal Display] Gimbal Display 0.0.1(10) loaded. Game fields: ok
+   [Info   :Gimbal Display] Gimbal Display 0.0.1(11) loaded. Game fields: ok
    ```
 
 2. **面板完全不出现**
@@ -351,4 +351,5 @@ union in vehicle space, projects it at infinity as a HUD overlay plus a compact 
 live pointing direction and whether the current target is inside the envelope. Nothing is modified
 server-side; the mod is read-only. Build with `./build.ps1 -Deploy`; `./build.ps1 -Check` runs the
 geometry test-suite and a compile check that does not need the game installed.
+
 

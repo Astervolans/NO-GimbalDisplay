@@ -148,17 +148,15 @@ def draw_panel(scale: float = 2.0) -> Image.Image:
     draw.line([plot_x_for(0), plot_y, plot_x_for(0), plot_y + plot.height], fill=(90, 190, 110, 150), width=1)
     draw.line([plot_x, plot_y_for(0), plot_x + plot.width, plot_y_for(0)], fill=(90, 190, 110, 150), width=1)
 
-    # Nose marker at azimuth 0 / elevation 0.
+    # Nose reference symbol (W shape) at azimuth 0 / elevation 0.
     nose_x, nose_y = plot_x_for(0), plot_y_for(0)
-    nose_r = 5 * scale
-    draw.line(
-        [(nose_x, nose_y - nose_r), (nose_x + nose_r, nose_y), (nose_x, nose_y + nose_r),
-         (nose_x - nose_r, nose_y), (nose_x, nose_y - nose_r)],
-        fill=(140, 255, 168, 240),
-        width=max(1, int(scale)),
-    )
-    draw.text((nose_x + nose_r + 4, nose_y - small_font.size * 0.6), "NOSE", font=small_font,
-              fill=(140, 255, 168, 240))
+    nose_w, nose_h = 27 * scale, 13.5 * scale
+    w_points = [(4, 6), (18, 25), (32, 13), (46, 25), (60, 6)]
+    screen_points = [
+        (nose_x + (px - 32) / 64 * nose_w, nose_y + (16 - py) / 32 * nose_h)
+        for px, py in w_points
+    ]
+    draw.line(screen_points, fill=(140, 255, 168, 240), width=max(2, int(scale * 2.2)), joint="curve")
 
     # Markers: current aim (white cross) and target (accent square).
     def marker_position(az: float, el: float) -> tuple[float, float]:
@@ -204,7 +202,7 @@ def compose_panel() -> Image.Image:
             color = (int(28 + 18 * (1 - t)), int(38 + 20 * (1 - t)), int(30 + 14 * (1 - t)))
         draw.line([0, row, 720, row], fill=color)
 
-    draw.text((30, 20), "Nuclear Option  \u00b7  Gimbal Display 0.0.1(10)", font=font(20), fill=(120, 150, 160))
+    draw.text((30, 20), "Nuclear Option  \u00b7  Gimbal Display 0.0.1(11)", font=font(20), fill=(120, 150, 160))
     draw.text((30, 48), "HUD panel, centred at PanelCenterX/Y = 0.12 / 0.16", font=font(17), fill=(96, 128, 140))
 
     panel = draw_panel()
@@ -311,7 +309,7 @@ def compose_hud_projection() -> Image.Image:
     plate = Image.new("RGB", (760, 104), (6, 12, 16))
     canvas.paste(plate, (24, 20))
     draw.rectangle([24, 20, 24 + 759, 20 + 103], outline=(40, 62, 70))
-    draw.text((40, 32), "Nuclear Option  \u00b7  Gimbal Display 0.0.1(10)", font=font(22),
+    draw.text((40, 32), "Nuclear Option  \u00b7  Gimbal Display 0.0.1(11)", font=font(22),
               fill=(120, 150, 160))
     draw.text((40, 64), "HUD overlay: thick green silhouette with a thin inset edge, no fill or grid.\n"
                         "Projected at infinity, so it does not move with the airframe's position.",

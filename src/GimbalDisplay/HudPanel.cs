@@ -17,6 +17,7 @@ namespace GimbalDisplay
         private const float PlotHeightUnits = 144f;
 
         private Texture2D _plot;
+        private Texture2D _noseIcon;
         private CoverageMask _builtMask;
         private int _builtRevision = int.MinValue;
         private float _styleScale = -1f;
@@ -278,13 +279,76 @@ namespace GimbalDisplay
             Vector2 nose = PlotPoint(plotRect, 0f, 0f);
             Color color = config.ColorAccent;
             color.a = 0.95f;
-            float size = 9f * scale;
+            float width = 27f * scale;
+            float height = width * 0.5f;
+            var iconRect = new Rect(nose.x - width * 0.5f, nose.y - height * 0.5f, width, height);
 
-            DrawDiamond(nose, size, Mathf.Max(1f, scale), color);
+            Color previous = GUI.color;
+            GUI.color = color;
+            GUI.DrawTexture(iconRect, NoseIcon, ScaleMode.StretchToFill, true);
+            GUI.color = previous;
+        }
 
-            float labelHeight = Mathf.CeilToInt(_smallStyle.lineHeight);
-            var labelRect = new Rect(nose.x + size * 0.7f, nose.y - labelHeight, 96f * scale, labelHeight);
-            Label(labelRect, Localization.T("NOSE", "机头"), _smallStyle, color, TextAnchor.MiddleLeft);
+        /// <summary>
+        /// A white "W" shaped aircraft reference symbol (like the game's nose marker), generated once
+        /// and tinted with the accent colour at draw time.
+        /// </summary>
+        private Texture2D NoseIcon
+        {
+            get
+            {
+                if (_noseIcon != null) return _noseIcon;
+
+                const int width = 64;
+                const int height = 32;
+                var icon = new Texture2D(width, height, TextureFormat.RGBA32, false)
+                {
+                    name = "GimbalDisplay.NoseIcon",
+                    hideFlags = HideFlags.HideAndDontSave,
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear,
+                };
+
+                var points = new[]
+                {
+                    new Vector2(4f, 6f),
+                    new Vector2(18f, 25f),
+                    new Vector2(32f, 13f),
+                    new Vector2(46f, 25f),
+                    new Vector2(60f, 6f),
+                };
+
+                var pixels = new Color32[width * height];
+                for (int y = 0; y < height; y++)
+                {
+                    for (int x = 0; x < width; x++)
+                    {
+                        float distance = float.MaxValue;
+                        for (int i = 0; i + 1 < points.Length; i++)
+                        {
+                            distance = Mathf.Min(distance, DistanceToSegment(new Vector2(x + 0.5f, y + 0.5f), points[i], points[i + 1]));
+                        }
+
+                        float alpha = Mathf.Clamp01(2.6f - distance);
+                        pixels[y * width + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
+                    }
+                }
+
+                icon.SetPixels32(pixels);
+                icon.Apply(false, false);
+                _noseIcon = icon;
+                return icon;
+            }
+        }
+
+        private static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float lengthSquared = ab.sqrMagnitude;
+            if (lengthSquared < 1e-6f) return Vector2.Distance(point, a);
+
+            float t = Mathf.Clamp01(Vector2.Dot(point - a, ab) / lengthSquared);
+            return Vector2.Distance(point, a + ab * t);
         }
 
         private void DrawMarkers(Rect plotRect, float scale, PluginConfig config)
@@ -442,6 +506,12 @@ namespace GimbalDisplay
             {
                 UnityEngine.Object.Destroy(_plot);
                 _plot = null;
+            }
+
+            if (_noseIcon != null)
+            {
+                UnityEngine.Object.Destroy(_noseIcon);
+                _noseIcon = null;
             }
 
             _builtMask = null;
