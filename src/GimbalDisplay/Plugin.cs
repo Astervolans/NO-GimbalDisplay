@@ -18,7 +18,7 @@ namespace GimbalDisplay
         public const string PluginName = "Gimbal Display";
         public const string ReleaseVersion = "0.0.1";
         /// <summary>Internal build number, shown as the "(4)" suffix.</summary>
-        public const string BuildNumber = "6";
+        public const string BuildNumber = "7";
         /// <summary>Human readable version: release number + internal build number.</summary>
         public const string PluginVersion = ReleaseVersion + "(" + BuildNumber + ")";
         /// <summary>BepInEx requires a parseable System.Version, so the build number is the 4th part.</summary>
@@ -142,4 +142,5 @@ namespace GimbalDisplay
         }
     }
 }
+
 

@@ -6,14 +6,16 @@ using UnityEngine;
 namespace GimbalDisplay
 {
     /// <summary>
-    /// Diagnostic (Advanced.OverlayTest): draws a full-screen quad with the overlay material into a
-    /// RenderTexture for Alpha, Screen and Additive mode and logs the resulting brightness. This
-    /// bypasses the game camera and the menu UI, so it directly answers whether the blend modes
-    /// actually differ.
+    /// Diagnostic (Advanced.OverlayTest): draws a quad with the overlay material through
+    /// <see cref="Graphics.DrawMesh(Mesh, Matrix4x4, Material, int, Camera, int, MaterialPropertyBlock, bool, bool, bool)"/>
+    /// into a RenderTexture, once per blend mode, and logs the brightness. Also draws a control quad
+    /// with the URP particle shader to prove the drawing path itself works on this build.
     /// </summary>
     internal sealed class OverlayTestHarness : MonoBehaviour
     {
         public static bool Running { get; private set; }
+
+        private const int TestLayer = 31;
 
         private string _directory;
 
@@ -31,52 +33,105 @@ namespace GimbalDisplay
 
         private IEnumerator Run()
         {
-            for (int i = 0; i < 60 && OverlayMaterial.ShaderName == "<none>"; i++)
+            for (int i = 0; i < 120 && OverlayMaterial.ShaderName == "<none>"; i++)
             {
                 yield return null;
             }
 
-            if (OverlayMaterial.ShaderName == "<none>")
-            {
-                Plugin.Log.LogWarning("Overlay test aborted: no usable shader.");
-                Finish();
-                yield break;
-            }
-
-            const int size = 32;
-            var target = new RenderTexture(size, size, 0, RenderTextureFormat.ARGB32);
+            const int size = 64;
+            var target = new RenderTexture(size, size, 24, RenderTextureFormat.ARGB32);
             target.Create();
 
-            var background = new Color(0.2f, 0.2f, 0.2f, 1f);
-            Material material = OverlayMaterial.Create();
-            if (material != null)
+            var cameraObject = new GameObject("GimbalDisplay.TestCam");
+            cameraObject.hideFlags = HideFlags.HideAndDontSave;
+            var testCamera = cameraObject.AddComponent<Camera>();
+            testCamera.clearFlags = CameraClearFlags.SolidColor;
+            testCamera.backgroundColor = new Color(0.2f, 0.2f, 0.2f, 1f);
+            testCamera.cullingMask = 1 << TestLayer;
+            testCamera.targetTexture = target;
+            testCamera.orthographic = true;
+            testCamera.orthographicSize = 0.75f;
+            testCamera.nearClipPlane = 0.1f;
+            testCamera.farClipPlane = 10f;
+            testCamera.transform.position = new Vector3(0f, 0f, -2f);
+            testCamera.transform.rotation = Quaternion.identity;
+
+            var tint = new Color(0.36f, 1f, 0.48f, 0.5f);
+            Mesh quad = BuildQuad(tint);
+
+            string[] names = { "alpha", "screen", "additive", "control-urp" };
+            var materials = new Material[4];
+            for (int i = 0; i < 3; i++)
             {
-                Graphics.SetRenderTarget(target);
-                GL.Clear(true, true, background);
-                Graphics.Blit(Texture2D.whiteTexture, target, material);
-                Graphics.SetRenderTarget(null);
-
-                float mean = ReadMean(target, size);
-                Save(target, size, Path.Combine(_directory, "overlay-test.png"));
-                Plugin.Log.LogInfo("Overlay test: alpha"
-                                   + " mean brightness " + mean.ToString("0.000")
-                                   + " (SrcBlend=" + ReadFloat(material, "_SrcBlend")
-                                   + ", DstBlend=" + ReadFloat(material, "_DstBlend") + ")");
-
-                UnityEngine.Object.Destroy(material);
+                materials[i] = OverlayMaterial.Create(i);
             }
 
-            yield return null;
+            materials[3] = CreateControlMaterial();
 
+            for (int i = 0; i < materials.Length; i++)
+            {
+                if (materials[i] == null) continue;
+                // The real overlay carries its colour in vertex colours; keep _Color white so a
+                // visible tint proves the shader multiplies them.
+                if (materials[i].HasProperty("_Color")) materials[i].SetColor("_Color", Color.white);
+
+                Graphics.SetRenderTarget(target);
+                GL.Clear(true, true, new Color(0.2f, 0.2f, 0.2f, 1f));
+                Graphics.SetRenderTarget(null);
+
+                Graphics.DrawMesh(quad, Matrix4x4.identity, materials[i], TestLayer, testCamera, 0, null,
+                    false, false, false);
+                testCamera.Render();
+
+                float mean = ReadMean(target, size);
+                Save(target, size, Path.Combine(_directory, "overlay-test-" + names[i] + ".png"));
+                Plugin.Log.LogInfo("Overlay test: " + names[i]
+                                   + " mean " + mean.ToString("0.000")
+                                   + " (shader=" + materials[i].shader.name
+                                   + ", ZTest=" + ReadFloat(materials[i], "_ZTest")
+                                   + ", SrcBlend=" + ReadFloat(materials[i], "_SrcBlend")
+                                   + ", DstBlend=" + ReadFloat(materials[i], "_DstBlend") + ")");
+
+                UnityEngine.Object.Destroy(materials[i]);
+                yield return null;
+            }
+
+            UnityEngine.Object.Destroy(quad);
+            testCamera.targetTexture = null;
+            UnityEngine.Object.Destroy(cameraObject);
             target.Release();
             UnityEngine.Object.Destroy(target);
             Finish();
+        }
+
+        private static Material CreateControlMaterial()
+        {
+            Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            if (shader == null) return null;
+            return new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
         }
 
         private void Finish()
         {
             Running = false;
             Destroy(gameObject);
+        }
+
+        private static Mesh BuildQuad(Color tint)
+        {
+            var mesh = new Mesh { name = "GimbalDisplay.TestQuad", hideFlags = HideFlags.HideAndDontSave };
+            mesh.SetVertices(new[]
+            {
+                new Vector3(-0.5f, -0.5f, 0f),
+                new Vector3(0.5f, -0.5f, 0f),
+                new Vector3(0.5f, 0.5f, 0f),
+                new Vector3(-0.5f, 0.5f, 0f),
+            });
+            var color = (Color32)tint;
+            mesh.SetColors(new[] { color, color, color, color });
+            mesh.SetTriangles(new[] { 0, 1, 2, 0, 2, 3 }, 0);
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         private static float ReadFloat(Material material, string property)

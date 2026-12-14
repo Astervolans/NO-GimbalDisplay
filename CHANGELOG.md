@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.1 (build 7)
+
+- **座舱遮挡修复**：材质改用游戏内置的 `Hidden/Internal-Colored`（`Debug.DrawLine` 用的 shader），
+  它带 `_ZTest` 属性；现在设置 `_ZTest = Always`、`_ZWrite = Off`，座舱结构与机体不会再盖住包线。
+  0.0.1(6) 用的 URP 粒子 shader 没有 `_ZTest`，只能靠近平面距离规避，仍会残留遮挡。
+- **Screen / Additive 真正可用**：`Hidden/Internal-Colored` 的 `_SrcBlend/_DstBlend` 会生效，
+  三档在 DrawMesh 路径下实测亮度 0.369 / 0.456 / 0.460（可热切换），顶点色也确认生效。
+  之前"混合无效"的结论是 URP 粒子 shader 的特性，不适用于当前 shader。
+- 恢复 `Overlay.Blend`（`Alpha` / `Screen` / `Additive`）；`Advanced.OverlayTest` 现在会用
+  测试相机把三档各画一遍并打印亮度，还会画一个 URP 对照物。
+- 本地 Unity 确认为 2022.3.62f2c1（与游戏 2022.3.62f2 同版本）；当前方案不需要自定义资源包，
+  代码里也不再带未使用的 AssetBundle 路径。
+
 ## 0.0.1 (build 6)
 
 - **绘制方式改为 `Graphics.DrawMesh`（只提交给主相机）**：线条走渲染管线、透明队列与近平面放置，

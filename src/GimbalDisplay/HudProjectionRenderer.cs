@@ -36,7 +36,9 @@ namespace GimbalDisplay
         private Color _lineColor = new Color(0.36f, 1f, 0.48f, 0.95f);
         private float _linePixels = 2.4f;
         private bool _showTurretOutlines = true;
-                private float _opacity = 1f;
+        private int _blend = OverlayMaterial.BlendAlpha;
+        private int _materialBlend = int.MinValue;
+        private float _opacity = 1f;
         private bool _softEdges = true;
 
         private readonly List<Vector3> _vertices = new List<Vector3>(16384);
@@ -69,8 +71,16 @@ namespace GimbalDisplay
             _dirty = true;
         }
 
-        public void SetStyle(Color line, float linePixels, bool showTurretOutlines, float opacity, bool softEdges)
+        public void SetStyle(Color line, float linePixels, bool showTurretOutlines, int blend,
+            float opacity, bool softEdges)
         {
+            if (_blend != blend)
+            {
+                _blend = blend;
+                _dirty = true;
+                RecreateMaterial();
+            }
+
             _lineColor = line;
             _linePixels = Mathf.Clamp(linePixels, 0.5f, 8f);
             _showTurretOutlines = showTurretOutlines;
@@ -323,6 +333,13 @@ namespace GimbalDisplay
         {
             float opacity = Mathf.Clamp01(_opacity);
             var result = new Color(color.r, color.g, color.b, Mathf.Clamp01(color.a * opacity));
+            if (_blend != OverlayMaterial.BlendAlpha)
+            {
+                result.r *= opacity;
+                result.g *= opacity;
+                result.b *= opacity;
+            }
+
             return result;
         }
 
@@ -360,10 +377,17 @@ namespace GimbalDisplay
             {
                 int vertices = SelfTest();
                 Plugin.Log.LogInfo("HUD overlay ready (shader: " + OverlayMaterial.ShaderName
-
+                                   + ", blend: " + BlendName(_blend)
                                    + ", soft edges: " + (_softEdges ? "on" : "off")
                                    + ", self-test vertices: " + vertices + ")");
             }
+        }
+
+        private static string BlendName(int blend)
+        {
+            if (blend == OverlayMaterial.BlendScreen) return "Screen";
+            if (blend == OverlayMaterial.BlendAdditive) return "Additive";
+            return "Alpha";
         }
 
         private void RecreateMaterial()
@@ -371,10 +395,12 @@ namespace GimbalDisplay
             if (_mesh == null && !_resourcesReady) return;
 
             Material previous = _material;
-            Material material = OverlayMaterial.Create();
+            Material material = OverlayMaterial.Create(_blend);
             if (material == null) return;
 
-            _material = material;            if (previous != null && previous != material) UnityEngine.Object.Destroy(previous);
+            _material = material;
+            _materialBlend = _blend;
+            if (previous != null && previous != material) UnityEngine.Object.Destroy(previous);
         }
 
         private int SelfTest()
