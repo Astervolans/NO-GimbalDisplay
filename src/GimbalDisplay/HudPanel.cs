@@ -101,7 +101,7 @@ namespace GimbalDisplay
 
             Color fill = config.ColorFill;
             fill.a = 0.50f;
-            Color edge = config.ColorUnion;
+            Color edge = config.ColorLine;
             edge.a = 1f;
             Color grid = config.ColorGrid;
             grid.a = Mathf.Clamp01(grid.a + 0.45f);

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.1 (build 5)
+
+- **渲染回滚**：HUD 叠加层回到 `ScreenSpaceOverlay` 画布 + 自绘 `MaskableGraphic`（v1.1–1.4 的方案），
+  不再用 `Graphics.DrawMesh`。
+- **软边抗锯齿**：每条线段用 5 段顶点色渐变把两缘淡出（`Overlay.SoftEdges`，默认开），
+  替代无法作用于 Overlay 画布的 MSAA；配合 `Overlay.Opacity` 可调。
+- **合并颜色**：`Colors.UnionColor` + `Colors.TurretColor` → `Colors.LineColor`；
+  单炮塔轮廓自动取同色并降低 alpha。旧配置里的自定义 `UnionColor` 会被一次性继承。
+- **移除 `Overlay.Blend`**：实测在同一场景下 Alpha / Screen / Additive 三张截图逐像素相同——
+  Overlay 画布不响应材质混合参数的热切换，游戏里也没有可加载的 additive UI shader，
+  因此统一使用 alpha 混合 + 透明度，不再提供无效选项。
+- **崩溃修复**：Overlay 画布改为首次进入任务时创建；在插件 `Awake`（chainloader 阶段）创建 UI
+  会让游戏原生崩溃（BEX64 / c0000005），已用无插件对照与逐步回退确认。
+- 保留 `Advanced.OverlayTest` 诊断：在菜单画一个测试圆环并截图到 `BepInEx/plugins/GimbalDisplay/overlay-test.png`。
+
 ## 0.0.1 (build 4)
 
 - **版本号规则**：改为 `发布号(内部构建号)`，显示为 `0.0.1(4)`；`BepInPlugin` 使用合法的

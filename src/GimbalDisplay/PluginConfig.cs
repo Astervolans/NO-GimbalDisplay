@@ -25,8 +25,8 @@ namespace GimbalDisplay
 
         public readonly ConfigEntry<bool> DrawOverlay;
         public readonly ConfigEntry<float> HudLinePixels;
-        public readonly ConfigEntry<string> Blend;
         public readonly ConfigEntry<float> Opacity;
+        public readonly ConfigEntry<bool> SoftEdges;
         public readonly ConfigEntry<bool> ShowTurretOutlines;
         public readonly ConfigEntry<bool> ShowGrid;
         public readonly ConfigEntry<float> GridAzStep;
@@ -38,8 +38,7 @@ namespace GimbalDisplay
         public readonly ConfigEntry<float> PanelCenterY;
         public readonly ConfigEntry<bool> ShowTargets;
 
-        public readonly ConfigEntry<string> UnionColor;
-        public readonly ConfigEntry<string> TurretColor;
+        public readonly ConfigEntry<string> LineColor;
         public readonly ConfigEntry<string> GridColor;
         public readonly ConfigEntry<string> FillColor;
         public readonly ConfigEntry<string> PanelColor;
@@ -47,6 +46,7 @@ namespace GimbalDisplay
         public readonly ConfigEntry<string> WarningColor;
 
         public readonly ConfigEntry<float> ScanInterval;
+        public readonly ConfigEntry<bool> OverlayTest;
 
         /// <summary>Incremented whenever any setting changes; used to invalidate cached geometry.</summary>
         public int Revision { get; private set; }
@@ -95,15 +95,12 @@ namespace GimbalDisplay
             HudLinePixels = Bind(file, "Overlay", "HudLinePixels", 2.4f,
                 new ConfigDescription("Line thickness in pixels for the HUD (infinity) projection.",
                     new AcceptableValueRange<float>(0.5f, 8f)));
-            Blend = Bind(file, "Overlay", "Blend", "Alpha",
-                new ConfigDescription(
-                    "Compositing mode of the HUD lines. Alpha: normal transparency. Screen: brightens the " +
-                    "scene like a HUD glow. Additive: adds light. Screen/Additive need a URP unlit shader " +
-                    "(logged at startup).",
-                    new AcceptableValueList<string>("Alpha", "Screen", "Additive")));
             Opacity = Bind(file, "Overlay", "Opacity", 1f,
                 new ConfigDescription("Additional opacity multiplier for the HUD lines (0 = invisible, 1 = colour alpha as configured).",
                     new AcceptableValueRange<float>(0f, 1f)));
+            SoftEdges = Bind(file, "Overlay", "SoftEdges", true,
+                "Fade the long edges of every HUD line (vertex gradient). This is what softens the " +
+                "lines, because overlay canvases do not receive the game's MSAA.");
             ShowTurretOutlines = Bind(file, "Overlay", "ShowTurretOutlines", true,
                 "Draw each turret's own envelope outline in a dimmer colour.");
             ShowGrid = Bind(file, "Overlay", "ShowGrid", true,
@@ -126,10 +123,9 @@ namespace GimbalDisplay
             ShowTargets = Bind(file, "Panel", "ShowTargets", true,
                 "Mark the fire-control aim point (lead / ballistic solution) and whether it is inside the coverage.");
 
-            UnionColor = Bind(file, "Colors", "UnionColor", "0.36,1.00,0.48,0.95",
-                "Union silhouette colour (r,g,b,a in 0..1 or #RRGGBBAA).");
-            TurretColor = Bind(file, "Colors", "TurretColor", "0.28,0.72,0.38,0.55",
-                "Per-turret outline colour.");
+            LineColor = Bind(file, "Colors", "LineColor", "0.36,1.00,0.48,0.95",
+                "Colour of the coverage lines: union silhouette, inset edge and per-turret outlines " +
+                "(r,g,b,a in 0..1 or #RRGGBBAA). Per-turret outlines use the same colour, dimmer.");
             GridColor = Bind(file, "Colors", "GridColor", "0.24,0.68,0.32,0.20",
                 "Grid arc colour.");
             FillColor = Bind(file, "Colors", "FillColor", "0.18,0.62,0.26,0.12",
@@ -143,6 +139,9 @@ namespace GimbalDisplay
 
             ScanInterval = Bind(file, "Advanced", "ScanInterval", 0.1f,
                 new ConfigDescription("Seconds between turret scans.", new AcceptableValueRange<float>(0.02f, 1f)));
+            OverlayTest = Bind(file, "Advanced", "OverlayTest", false,
+                "Diagnostic: draws a test pattern in three blend modes and saves overlay-test-*.png " +
+                "screenshots to BepInEx/plugins/GimbalDisplay, then stops.");
 
             MigrateLegacyDefaults(file);
         }
@@ -154,11 +153,10 @@ namespace GimbalDisplay
         private void MigrateLegacyDefaults(ConfigFile file)
         {
             bool changed = false;
-            changed |= ReplaceIf(UnionColor, "0.42,0.92,0.98,0.95", "0.36,1.00,0.48,0.95");
-            changed |= ReplaceIf(TurretColor, "0.30,0.68,0.86,0.55", "0.28,0.72,0.38,0.55");
             changed |= ReplaceIf(GridColor, "0.32,0.74,0.90,0.20", "0.24,0.68,0.32,0.20");
             changed |= ReplaceIf(FillColor, "0.22,0.62,0.90,0.12", "0.18,0.62,0.26,0.12");
             changed |= ReplaceIf(AccentColor, "0.55,0.95,1.00,1.00", "0.55,1.00,0.62,1.00");
+            changed |= MigrateLegacyLineColor(file);
 
             if (Math.Abs(HudLinePixels.Value - 1.8f) < 0.001f)
             {
@@ -176,6 +174,45 @@ namespace GimbalDisplay
             {
                 // BepInEx also saves on shutdown
             }
+        }
+
+        /// <summary>
+        /// 0.0.1(5) merged UnionColor / TurretColor into LineColor. A customised UnionColor from an
+        /// older config is adopted once; the old blue default is simply replaced by the green one.
+        /// </summary>
+        private bool MigrateLegacyLineColor(ConfigFile file)
+        {
+            if (!string.Equals(LineColor.Value, "0.36,1.00,0.48,0.95", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            string path = file.ConfigFilePath;
+            if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return false;
+
+            string text;
+            try
+            {
+                text = System.IO.File.ReadAllText(path);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+
+            var match = System.Text.RegularExpressions.Regex.Match(
+                text, @"^\s*UnionColor\s*=\s*(\S+)\s*$", System.Text.RegularExpressions.RegexOptions.Multiline);
+            if (!match.Success) return false;
+
+            string legacy = match.Groups[1].Value.Trim();
+            if (string.Equals(legacy, "0.42,0.92,0.98,0.95", StringComparison.OrdinalIgnoreCase))
+            {
+                // Old blue default: keep the new green default.
+                return false;
+            }
+
+            LineColor.Value = legacy;
+            return true;
         }
 
         private static bool ReplaceIf(ConfigEntry<string> entry, string oldValue, string newValue)
@@ -206,14 +243,20 @@ namespace GimbalDisplay
 
         // ------------------------------------------------------------ parsed values
 
-        public Color ColorUnion
+        public Color ColorLine
         {
-            get { return Colors.Parse(UnionColor.Value, new Color(0.36f, 1f, 0.48f, 0.95f)); }
+            get { return Colors.Parse(LineColor.Value, new Color(0.36f, 1f, 0.48f, 0.95f)); }
         }
 
+        /// <summary>Per-turret outlines use the line colour, dimmed.</summary>
         public Color ColorTurret
         {
-            get { return Colors.Parse(TurretColor.Value, new Color(0.28f, 0.72f, 0.38f, 0.55f)); }
+            get
+            {
+                Color line = ColorLine;
+                line.a *= 0.55f;
+                return line;
+            }
         }
 
         public Color ColorGrid

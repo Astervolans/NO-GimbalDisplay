@@ -117,19 +117,6 @@ namespace GimbalDisplay
             _panel.Visible = false;
         }
 
-        /// <summary>Initialises the HUD projection canvas at startup (diagnostics friendly).</summary>
-        public void Prewarm()
-        {
-            try
-            {
-                _hud.Prewarm();
-            }
-            catch (Exception exception)
-            {
-                Plugin.Log.LogWarning("HUD projection prewarm failed: " + exception);
-            }
-        }
-
         public void Dump(PluginConfig config)
         {
             Diagnostics.Dump(_unit, _snapshots, _weaponName, config);
@@ -299,8 +286,8 @@ namespace GimbalDisplay
             }
 
             _hud.SetGeometry(_geometry);
-            _hud.SetStyle(config.ColorUnion, config.ColorTurret, config.HudLinePixels.Value,
-                config.ShowTurretOutlines.Value, BlendModeOf(config), config.Opacity.Value);
+            _hud.SetStyle(config.ColorLine, config.HudLinePixels.Value,
+                config.ShowTurretOutlines.Value, config.Opacity.Value, config.SoftEdges.Value);
 
             _panel.SetModel(_coverage, _mask, _snapshots, _weaponName,
                 _envelopeMin, _envelopeMax, _envelopeFullAzimuth, config.Revision, config);
@@ -316,14 +303,6 @@ namespace GimbalDisplay
         {
             _hud.Dispose();
             _panel.Dispose();
-        }
-
-        private static int BlendModeOf(PluginConfig config)
-        {
-            string value = config.Blend.Value;
-            if (string.Equals(value, "Screen", StringComparison.OrdinalIgnoreCase)) return OverlayMaterial.BlendScreen;
-            if (string.Equals(value, "Additive", StringComparison.OrdinalIgnoreCase)) return OverlayMaterial.BlendAdditive;
-            return OverlayMaterial.BlendAlpha;
         }
     }
 }

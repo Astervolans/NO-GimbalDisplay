@@ -23,8 +23,8 @@
   或禁止打进某个锥内——游戏在移动炮塔前会先用它钳制瞄准向量），以载具机体坐标系绘制：
   - **HUD 无穷远投影**：包线按"方向"投影到屏幕，像游戏自带的俯仰刻度线一样只跟随机头姿态、
     不随位置产生视差；线路只提交给玩家相机，因此不会出现在 MFD / 武器摄像头画面里；
-  - **抗锯齿与叠加**：线条用 `Graphics.DrawMesh` 绘制在渲染管线内，吃游戏自己的 MSAA（2x/4x/8x）与后处理；
-    `Overlay.Blend` 可选 `Alpha` / `Screen`（滤色发光）/ `Additive`，`Overlay.Opacity` 控制透明度；
+  - **软边抗锯齿**：Overlay 画布在 MSAA/后处理之后合成，拿不到游戏的抗锯齿，所以每条线按 5 段
+    顶点渐变把两缘淡出（`Overlay.SoftEdges`），视觉上接近抗锯齿后的效果；`Overlay.Opacity` 控制透明度；
   - 叠加层内容：并集轮廓 + 每 30° 的方位/俯仰网格 + 每座炮塔自己的包线（可选）；
   - HUD 二维图：横轴方位（-180°…+180°），纵轴俯仰（-90°…+90°），填充区域即包线。
 - **多炮塔并集**：同一武器站上的多座炮塔（例如双联装）或整车的全部炮塔会被合并成一片区域，
@@ -43,7 +43,7 @@
 
 ## 安装
 
-**已构建好的 DLL**：见 [Releases](https://github.com/Astervolans/NO-GimbalDisplay/releases)（`v0.0.1-4` 附带
+**已构建好的 DLL**：见 [Releases](https://github.com/Astervolans/NO-GimbalDisplay/releases)（`v0.0.1-5` 附带
 `GimbalDisplay.dll`）；也可以本地执行 `./build.ps1 -Deploy` 直接编译并安装。然后按下面第 2 步放置文件即可。
 
 1. 给 Nuclear Option 安装 **BepInEx 5（x64, Mono）**：
@@ -116,8 +116,8 @@
 | Scope | `FallbackElevationMax` | `60` | 同上（仰角） |
 | Overlay | `DrawOverlay` | `true` | 包线叠加层总开关 |
 | Overlay | `HudLinePixels` | `2.4` | HUD 外边缘线宽（像素）；内嵌细边自动更细 |
-| Overlay | `Blend` | `Alpha` | 合成方式：`Alpha` 普通透明 / `Screen` 滤色（发光）/ `Additive` 叠加 |
-| Overlay | `Opacity` | `1.0` | HUD 线条的额外透明度倍率（0 = 不可见；Screen/Additive 时同时压暗颜色） |
+| Overlay | `Opacity` | `1.0` | HUD 线条的额外透明度倍率（0 = 不可见） |
+| Overlay | `SoftEdges` | `true` | 线条两缘按顶点渐变淡出（Overlay 画布的抗锯齿替代） |
 | Overlay | `ShowTurretOutlines` | `true` | 每座炮塔自己的包线（暗色） |
 | Overlay | `ShowGrid` | `true` | 二维面板里的方位/俯仰网格（HUD 上不再画网格/填充） |
 | Overlay | `GridAzStep` / `GridElStep` | `30` | 网格间隔（度），0 = 关闭 |
@@ -187,15 +187,14 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
 
 ### 3. 渲染
 
-- 叠加层：用 `Graphics.DrawMesh(mesh, matrix, material, layer, camera)` **只提交给玩家相机**，
-  几何放在相机近平面稍前的位置（无深度写入、队列 3990）：
-  - 因为走的是渲染管线而不是 Overlay 画布，**游戏设置的 MSAA（2x/4x/8x）与后处理会作用在它上面**，
-    线条不再是硬边；
-  - 只对指定相机绘制，所以不会出现在 MFD / 武器摄像头里；
-  - 材质用 URP Unlit/Particles 着色器，可按 `Overlay.Blend` 运行时切换
-    `Alpha`（SrcAlpha/OneMinusSrcAlpha）、`Screen`（OneMinusDstColor/One = 1-(1-a)(1-b)）、
-    `Additive`（One/One），`Overlay.Opacity` 再乘一层透明度（Screen/Additive 时压暗颜色）。
-  顶点仍按相机**姿态**投影（不含位置），所以只跟随视角、无视差。
+- 叠加层：`ScreenSpaceOverlay` 画布 + 自绘 `MaskableGraphic`（`UI/Default`，普通 alpha 混合），
+  只提交给主画面、不会出现在 MFD / 武器摄像头里；顶点按相机**姿态**投影，所以无视差。
+  - **抗锯齿**：Overlay 画布在 MSAA resolve 与后处理之后合成，拿不到游戏抗锯齿。因此每条线按
+    5 段顶点色渐变把两缘淡出（`Overlay.SoftEdges`），配合 `Opacity` 得到平滑边；
+  - 画布在**首次进入任务时**才创建：在插件 Awake（chainloader 阶段）创建 UI 会触发游戏原生崩溃，
+    这一点已实测并规避；
+  - 关于 `Screen`/`Additive`：已实测（三张同场景截图逐像素相同）Overlay 画布上**修改材质混合参数无效**，
+    游戏也没有可加载的 additive UI shader，所以不提供这两个选项，统一使用 alpha 混合 + 透明度。
 - 2D：IMGUI 面板 + 一张由并集栅格生成的 `Texture2D`（只在包线/配置变化时重建），
   十字（当前指向）与方框（火控瞄准点）每帧更新。面板以中心点定位、宽高由文本自动测量，中英文都不截断。
 - 几何只在**炮塔集合、极限或炮塔座姿态变化**时重建（默认 10 Hz 扫描一次），每帧只更新指向标记，
@@ -244,11 +243,11 @@ d(yaw, pitch) = Forward·cos(yaw)cos(pitch) + Right·sin(yaw)cos(pitch) + Up·si
    启动时应能看到：
 
    ```
-   [Info   :   BepInEx] Loading [Gimbal Display 0.0.1.4]
+   [Info   :   BepInEx] Loading [Gimbal Display 0.0.1.5]
    [Info   :Gimbal Display] UI language: Chinese (mode=Auto, systemLanguage=ChineseSimplified, culture=zh-CN)
-   [Info   :Gimbal Display] Overlay shader: Universal Render Pipeline/Particles/Unlit
-   [Info   :Gimbal Display] HUD overlay ready (shader: Universal Render Pipeline/Particles/Unlit, blend factors: configurable, self-test vertices: 4)
-   [Info   :Gimbal Display] Gimbal Display 0.0.1(4) loaded. Game fields: ok
+   [Info   :Gimbal Display] Overlay shader: UI/Default (overlay canvas, alpha blending)
+   [Info   :Gimbal Display] HUD overlay ready (shader: UI/Default (overlay canvas, alpha blending), soft edges: on, self-test vertices: 10)
+   [Info   :Gimbal Display] Gimbal Display 0.0.1(5) loaded. Game fields: ok
    ```
 
 2. **面板完全不出现**
@@ -335,3 +334,4 @@ union in vehicle space, projects it at infinity as a HUD overlay plus a compact 
 live pointing direction and whether the current target is inside the envelope. Nothing is modified
 server-side; the mod is read-only. Build with `./build.ps1 -Deploy`; `./build.ps1 -Check` runs the
 geometry test-suite and a compile check that does not need the game installed.
+

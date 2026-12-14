@@ -18,7 +18,7 @@ namespace GimbalDisplay
         public const string PluginName = "Gimbal Display";
         public const string ReleaseVersion = "0.0.1";
         /// <summary>Internal build number, shown as the "(4)" suffix.</summary>
-        public const string BuildNumber = "4";
+        public const string BuildNumber = "5";
         /// <summary>Human readable version: release number + internal build number.</summary>
         public const string PluginVersion = ReleaseVersion + "(" + BuildNumber + ")";
         /// <summary>BepInEx requires a parseable System.Version, so the build number is the 4th part.</summary>
@@ -30,6 +30,7 @@ namespace GimbalDisplay
         private PluginConfig _config;
         private GimbalSession _session;
         private bool _shown = true;
+        private bool _overlayTestStarted;
         private bool _legacyInputAvailable = true;
         private readonly Dictionary<string, float> _lastErrorTimes = new Dictionary<string, float>(4);
 
@@ -42,7 +43,7 @@ namespace GimbalDisplay
             GameLink.Initialize();
             Localization.Initialize(_config.Language.Value);
             _session = new GimbalSession();
-            _session.Prewarm();
+
 
             Log.LogInfo(PluginName + " " + PluginVersion + " loaded. Game fields: "
                         + (GameLink.LimitsAvailable ? "ok" : "not all bound (see warnings above)"));
@@ -54,6 +55,12 @@ namespace GimbalDisplay
             {
                 if (_config == null || _session == null) return;
                 HandleKeys();
+
+                if (_config.OverlayTest.Value && !_overlayTestStarted)
+                {
+                    _overlayTestStarted = true;
+                    OverlayTestHarness.Begin(System.IO.Path.Combine(Paths.PluginPath, "GimbalDisplay"));
+                }
 
                 if (!_config.Enabled.Value || !_shown)
                 {
